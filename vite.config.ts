@@ -2,13 +2,14 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import basicSsl from '@vitejs/plugin-basic-ssl';
-import { lanSharePlugin } from './src/vite/lanSharePlugin';
+import { lanSharePlugin } from './server/lanSharePlugin';
 
 export default defineConfig(({ mode }) => ({
   base: './',
   plugins: [
     react(),
-    ...(mode === 'https' ? [basicSsl(), lanSharePlugin()] : []),
+    lanSharePlugin(),
+    ...(mode === 'https' ? [basicSsl()] : []),
   ],
   worker: {
     format: 'es',
