@@ -152,6 +152,10 @@ export class ArSceneManager {
     }
   }
 
+  getAsset(): SceneAsset | null {
+    return this.activeAsset;
+  }
+
   setTransform(scale: number, yawDeg: number): void {
     this.userScale = Math.max(0.2, Math.min(3.0, scale));
     this.userYawRad = THREE.MathUtils.degToRad(yawDeg);

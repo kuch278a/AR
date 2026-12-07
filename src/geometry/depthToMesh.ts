@@ -156,6 +156,8 @@ export function buildDepthObject(
   const gridR = new Float32Array(count);
   const gridG = new Float32Array(count);
   const gridB = new Float32Array(count);
+  const gridU = new Float32Array(count);
+  const gridV = new Float32Array(count);
   const gridP = new Float32Array(count);
   const gridValid = new Uint8Array(count);
 
@@ -184,6 +186,8 @@ export function buildDepthObject(
       gridR[idx] = r;
       gridG[idx] = g;
       gridB[idx] = b;
+      gridU[idx] = u;
+      gridV[idx] = v;
       gridP[idx] = p;
       gridValid[idx] = 1;
     }
@@ -192,14 +196,17 @@ export function buildDepthObject(
   if (opts.mode === 'points') {
     const positions: number[] = [];
     const colors: number[] = [];
+    const uvs: number[] = [];
     for (let i = 0; i < count; i++) {
       if (!gridValid[i]) continue;
       positions.push(gridX[i], gridY[i], gridZ[i]);
       colors.push(gridR[i], gridG[i], gridB[i]);
+      uvs.push(gridU[i], gridV[i]);
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     normalizeAndGroundGeometry(geometry, opts.targetWidthMeters);
 
     const material = new THREE.PointsMaterial({
@@ -244,6 +251,7 @@ export function buildDepthObject(
   const remap = new Int32Array(count).fill(-1);
   const positions: number[] = [];
   const colors: number[] = [];
+  const uvs: number[] = [];
   let nextIndex = 0;
 
   for (let i = 0; i < count; i++) {
@@ -251,6 +259,7 @@ export function buildDepthObject(
     remap[i] = nextIndex++;
     positions.push(gridX[i], gridY[i], gridZ[i]);
     colors.push(gridR[i], gridG[i], gridB[i]);
+    uvs.push(gridU[i], gridV[i]);
   }
 
   const indices = new Array<number>(rawTriangles.length);
@@ -261,6 +270,7 @@ export function buildDepthObject(
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
   normalizeAndGroundGeometry(geometry, opts.targetWidthMeters);
   geometry.computeVertexNormals();
@@ -277,3 +287,47 @@ export function buildDepthObject(
   mesh.name = 'DepthReliefMesh';
   return mesh;
 }
+
+/**
+ * Builds a textured mesh suitable for USDZ export (CanvasTexture + UVs).
+ * USDZExporter requires HTMLCanvasElement/HTMLImageElement, not DataTexture.
+ */
+export function buildTexturedExportMesh(
+  rgba: Uint8ClampedArray,
+  depth: Float32Array | Uint8Array,
+  width: number,
+  height: number,
+  options: Partial<DepthMeshOptions> = {}
+): THREE.Mesh {
+  const obj = buildDepthObject(rgba, depth, width, height, { ...options, mode: 'mesh' });
+  if (!(obj instanceof THREE.Mesh)) {
+    throw new Error('buildTexturedExportMesh must produce a mesh, not points');
+  }
+
+  // Create a canvas texture from the RGBA image
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Cannot create 2D canvas context');
+  }
+
+  const imageData = new ImageData(new Uint8ClampedArray(rgba), width, height);
+  ctx.putImageData(imageData, 0, 0);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.needsUpdate = true;
+
+  // Replace material with textured version (no vertex colors)
+  const material = new THREE.MeshStandardMaterial({
+    map: texture,
+    roughness: 0.72,
+    metalness: 0.06,
+    side: THREE.FrontSide,
+  });
+
+  obj.material = material;
+  return obj;
+}
+

@@ -109,3 +109,39 @@ export async function loadGlbFromFile(
     dispose: () => disposeObjectTree(root),
   };
 }
+
+/**
+ * Loads a .glb model from a URL.
+ */
+export async function loadGlbFromUrl(
+  url: string,
+  label: string,
+  targetExtentMeters = 0.45
+): Promise<SceneAsset> {
+  const loader = new GLTFLoader();
+
+  const gltf = await new Promise<{ scene: THREE.Group }>((resolve, reject) => {
+    loader.load(url, resolve, undefined, reject);
+  });
+
+  const root = new THREE.Group();
+  root.name = `Asset(${label})`;
+
+  gltf.scene.traverse((node) => {
+    if (node instanceof THREE.Mesh) {
+      node.castShadow = true;
+      node.receiveShadow = true;
+    }
+  });
+
+  root.add(gltf.scene);
+  normalizeAndGroundGroup(root, targetExtentMeters);
+
+  return {
+    id: `glb-${Date.now()}`,
+    label,
+    kind: 'glb',
+    root,
+    dispose: () => disposeObjectTree(root),
+  };
+}

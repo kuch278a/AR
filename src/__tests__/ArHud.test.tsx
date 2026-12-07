@@ -11,6 +11,8 @@ const baseCaps = {
   hasWebXr: true,
   supportsImmersiveAr: false,
   isSecureContext: true,
+  isIos: false,
+  supportsQuickLook: false,
 };
 
 describe('ArHud', () => {

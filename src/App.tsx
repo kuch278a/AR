@@ -11,16 +11,19 @@ import {
   type CameraFacingMode,
 } from './ar/cameraFeed';
 import { detectCapabilities, type RuntimeCapabilities } from './ar/capabilities';
-import { loadGlbFromFile, wrapDepthObject } from './assets/assetAdapter';
+import { loadGlbFromFile, loadGlbFromUrl, wrapDepthObject } from './assets/assetAdapter';
+import { exportSceneAsset, type ExportResult } from './assets/assetExporter';
 import {
   buildDepthObject,
   DEFAULT_DEPTH_MESH_OPTIONS,
   type DepthGeometryMode,
 } from './geometry/depthToMesh';
+import { MultiPhotoCaptureSession, type CaptureMode } from './ar/multiPhotoCapture';
 import { DepthClient } from './worker/depthClient';
 import type { InferenceBackend } from './worker/depthTypes';
 import { ArHudFooter, ArHudHeader } from './ui/ArHud';
 import { ControlPanel, type InputSourceMode } from './ui/ControlPanel';
+import { ShareDialog } from './ui/ShareDialog';
 
 interface LastDepthCapture {
   rgba: Uint8ClampedArray;
@@ -38,6 +41,8 @@ const INITIAL_CAPABILITIES: RuntimeCapabilities = {
   hasWebXr: false,
   supportsImmersiveAr: false,
   isSecureContext: true,
+  isIos: false,
+  supportsQuickLook: false,
 };
 
 export default function App() {
@@ -77,6 +82,17 @@ export default function App() {
   const [nearCutoff, setNearCutoff] = useState(DEFAULT_DEPTH_MESH_OPTIONS.nearCutoff);
   const [objectScale, setObjectScale] = useState(1.0);
   const [objectYawDeg, setObjectYawDeg] = useState(0);
+
+  const [isShareDialogOpen, setIsShareDialogOpen] = useState(false);
+  const [exportData, setExportData] = useState<ExportResult | null>(null);
+  const [isSharedViewer, setIsSharedViewer] = useState(false);
+
+  const [photoCaptureMode, setPhotoCaptureMode] = useState<CaptureMode>('manual');
+  const [photoSession, setPhotoSession] = useState<MultiPhotoCaptureSession | null>(null);
+  const [isPhotoSessionActive, setIsPhotoSessionActive] = useState(false);
+  const [photoFrameCount, setPhotoFrameCount] = useState(0);
+  const [webhookUrl, setWebhookUrl] = useState('');
+  const [isWebhookSubmitting, setIsWebhookSubmitting] = useState(false);
 
   const rebuildFromLastCapture = useCallback(
     (capture: LastDepthCapture | null) => {
@@ -118,6 +134,45 @@ export default function App() {
     void detectCapabilities().then((caps) => {
       if (!cancelled) setCapabilities(caps);
     });
+
+    // Check for shared asset query parameters
+    const params = new URLSearchParams(window.location.search);
+    const assetId = params.get('asset');
+    const modelUrl = params.get('model');
+
+    if (assetId) {
+      setIsSharedViewer(true);
+      // Load from LAN share
+      void loadGlbFromUrl(`/api/share/${assetId}.glb`, `Shared Asset ${assetId}`)
+        .then((asset) => {
+          if (sceneRef.current) {
+            sceneRef.current.setAsset(asset);
+            setHasAsset(true);
+            setSourceMode('glb');
+          }
+        })
+        .catch((error) => {
+          setErrorMessage(
+            error instanceof Error ? error.message : 'Failed to load shared asset'
+          );
+        });
+    } else if (modelUrl) {
+      setIsSharedViewer(true);
+      // Load from provided URL
+      void loadGlbFromUrl(modelUrl, 'Shared Model')
+        .then((asset) => {
+          if (sceneRef.current) {
+            sceneRef.current.setAsset(asset);
+            setHasAsset(true);
+            setSourceMode('glb');
+          }
+        })
+        .catch((error) => {
+          setErrorMessage(
+            error instanceof Error ? error.message : 'Failed to load model from URL'
+          );
+        });
+    }
 
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -364,6 +419,85 @@ export default function App() {
     sceneRef.current?.resetPlacement();
   }, []);
 
+  const handleOpenShare = useCallback(async () => {
+    if (!sceneRef.current || !hasAsset) return;
+
+    try {
+      setErrorMessage(null);
+      const asset = sceneRef.current.getAsset();
+      if (!asset) return;
+
+      const result = await exportSceneAsset(asset, lastDepthRef.current ?? undefined);
+      setExportData(result);
+      setIsShareDialogOpen(true);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Failed to export asset'
+      );
+    }
+  }, [hasAsset]);
+
+  const handleStartPhotoSession = useCallback(() => {
+    const session = new MultiPhotoCaptureSession({
+      mode: photoCaptureMode,
+      onFrameCaptured: (count) => setPhotoFrameCount(count),
+    });
+    session.start();
+    setPhotoSession(session);
+    setIsPhotoSessionActive(true);
+  }, [photoCaptureMode]);
+
+  const handleStopPhotoSession = useCallback(() => {
+    photoSession?.stop();
+    setIsPhotoSessionActive(false);
+  }, [photoSession]);
+
+  const handleCapturePhotoFrame = useCallback(() => {
+    const video = cameraRef.current?.getVideoElement();
+    if (video && photoSession) {
+      photoSession.captureFrame(video);
+    }
+  }, [photoSession]);
+
+  const handleExportPhotoPack = useCallback(() => {
+    if (!photoSession) return;
+    const blob = photoSession.exportPhotoPack();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `photo-pack-${Date.now()}.zip`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }, [photoSession]);
+
+  const handleResetPhotoSession = useCallback(() => {
+    photoSession?.reset();
+    setPhotoFrameCount(0);
+  }, [photoSession]);
+
+  const handleSubmitToWebhook = useCallback(async () => {
+    if (!photoSession || !webhookUrl) return;
+
+    try {
+      setIsWebhookSubmitting(true);
+      setErrorMessage(null);
+      const glbUrl = await photoSession.submitToWebhook(webhookUrl);
+      
+      // Load the resulting .glb
+      const asset = await loadGlbFromUrl(glbUrl, '3D Reconstruction');
+      sceneRef.current?.setAsset(asset);
+      setHasAsset(true);
+      setSourceMode('glb');
+      setIsWebhookSubmitting(false);
+      setIsDrawerOpen(false);
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : 'Failed to submit to webhook'
+      );
+      setIsWebhookSubmitting(false);
+    }
+  }, [photoSession, webhookUrl]);
+
   return (
     <Theme theme={themes[defaultThemeSlug]} mode="dark">
       <canvas ref={canvasRef} className="ar-viewport-canvas" />
@@ -402,6 +536,8 @@ export default function App() {
                 errorMessage={errorMessage}
                 onDismissError={() => setErrorMessage(null)}
                 onOpenControls={() => setIsDrawerOpen(true)}
+                onOpenShare={handleOpenShare}
+                isSharedViewer={isSharedViewer}
               />
             </LayoutHeader>
           }
@@ -446,6 +582,26 @@ export default function App() {
           onUploadGlbClick={() => glbInputRef.current?.click()}
           onResetPlacement={handleResetPlacement}
           isDepthDisabled={sourceMode === 'glb'}
+          photoCaptureMode={photoCaptureMode}
+          onPhotoCaptureModeChange={setPhotoCaptureMode}
+          isPhotoSessionActive={isPhotoSessionActive}
+          photoFrameCount={photoFrameCount}
+          onStartPhotoSession={handleStartPhotoSession}
+          onStopPhotoSession={handleStopPhotoSession}
+          onCapturePhotoFrame={handleCapturePhotoFrame}
+          onExportPhotoPack={handleExportPhotoPack}
+          onResetPhotoSession={handleResetPhotoSession}
+          webhookUrl={webhookUrl}
+          onWebhookUrlChange={setWebhookUrl}
+          onSubmitToWebhook={handleSubmitToWebhook}
+          isWebhookSubmitting={isWebhookSubmitting}
+        />
+
+        <ShareDialog
+          isOpen={isShareDialogOpen}
+          onOpenChange={setIsShareDialogOpen}
+          exportData={exportData}
+          supportsQuickLook={capabilities.supportsQuickLook}
         />
       </VStack>
     </Theme>

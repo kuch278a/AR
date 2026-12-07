@@ -77,8 +77,8 @@ export function lanSharePlugin(): Plugin {
 
               const id = `share-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
               shareStore.set(id, {
-                glb: Buffer.from(glb, 'base64'),
-                usdz: Buffer.from(usdz, 'base64'),
+                glb: Buffer.from(glb, 'base64').buffer,
+                usdz: Buffer.from(usdz, 'base64').buffer,
                 timestamp: Date.now(),
               });
 

@@ -29,6 +29,8 @@ export interface ArHudProps {
   onCaptureSnapshot: () => void;
   onToggleXr: () => void;
   onOpenControls: () => void;
+  onOpenShare?: () => void;
+  isSharedViewer?: boolean;
 }
 
 function useBlockXrSelect(ref: React.RefObject<HTMLElement | null>) {
@@ -56,6 +58,8 @@ export function ArHudHeader({
   errorMessage,
   onDismissError,
   onOpenControls,
+  onOpenShare,
+  isSharedViewer,
 }: Pick<
   ArHudProps,
   | 'sourceMode'
@@ -70,6 +74,8 @@ export function ArHudHeader({
   | 'errorMessage'
   | 'onDismissError'
   | 'onOpenControls'
+  | 'onOpenShare'
+  | 'isSharedViewer'
 >) {
   const headerRef = useRef<HTMLDivElement | null>(null);
   useBlockXrSelect(headerRef);
@@ -132,6 +138,14 @@ export function ArHudHeader({
                   size="sm"
                   onClick={onOpenControls}
                 />
+                {onOpenShare && (
+                  <Button
+                    label="Share"
+                    variant="secondary"
+                    size="sm"
+                    onClick={onOpenShare}
+                  />
+                )}
               </>
             )}
           </HStack>
@@ -149,6 +163,15 @@ export function ArHudHeader({
           </VStack>
         )}
       </Card>
+
+      {isSharedViewer && (
+        <Banner
+          status="info"
+          title="Shared AR Asset"
+          description="You are viewing a shared AR asset. Tap 'Enter AR' to place it in your space."
+          elevation="med"
+        />
+      )}
 
       {errorMessage && (
         <Banner

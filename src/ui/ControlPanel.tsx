@@ -9,7 +9,10 @@ import { Slider } from '@astryxdesign/core/Slider';
 import { VStack, HStack } from '@astryxdesign/core';
 import { Switch } from '@astryxdesign/core/Switch';
 import { Text } from '@astryxdesign/core/Text';
+import { TextInput } from '@astryxdesign/core/TextInput';
+import { Badge } from '@astryxdesign/core/Badge';
 import type { DepthGeometryMode } from '../geometry/depthToMesh';
+import type { CaptureMode } from '../ar/multiPhotoCapture';
 
 export type InputSourceMode = 'sample' | 'camera' | 'image' | 'glb';
 
@@ -37,6 +40,19 @@ export interface ControlPanelProps {
   onUploadGlbClick: () => void;
   onResetPlacement: () => void;
   isDepthDisabled: boolean;
+  photoCaptureMode: CaptureMode;
+  onPhotoCaptureModeChange: (mode: CaptureMode) => void;
+  isPhotoSessionActive: boolean;
+  photoFrameCount: number;
+  onStartPhotoSession: () => void;
+  onStopPhotoSession: () => void;
+  onCapturePhotoFrame: () => void;
+  onExportPhotoPack: () => void;
+  onResetPhotoSession: () => void;
+  webhookUrl: string;
+  onWebhookUrlChange: (url: string) => void;
+  onSubmitToWebhook: () => void;
+  isWebhookSubmitting: boolean;
 }
 
 function toSingleNumber(value: number | [number, number]): number {
@@ -67,6 +83,19 @@ export function ControlPanel({
   onUploadGlbClick,
   onResetPlacement,
   isDepthDisabled,
+  photoCaptureMode,
+  onPhotoCaptureModeChange,
+  isPhotoSessionActive,
+  photoFrameCount,
+  onStartPhotoSession,
+  onStopPhotoSession,
+  onCapturePhotoFrame,
+  onExportPhotoPack,
+  onResetPhotoSession,
+  webhookUrl,
+  onWebhookUrlChange,
+  onSubmitToWebhook,
+  isWebhookSubmitting,
 }: ControlPanelProps) {
   const panelRef = useRef<HTMLDivElement | null>(null);
 
@@ -198,6 +227,112 @@ export function ControlPanel({
               }
               width="100%"
             />
+          </VStack>
+        </Section>
+
+        <Divider />
+
+        <Section padding={0} variant="transparent">
+          <VStack gap={3}>
+            <Heading level={3} weight="semibold">
+              Multi-Angle Photo Scan
+            </Heading>
+            <Text type="supporting" color="secondary" size="sm">
+              Capture multiple angles for photogrammetry reconstruction (requires external webhook service).
+            </Text>
+
+            <SegmentedControl
+              label="Capture mode"
+              value={photoCaptureMode}
+              onChange={(val) => onPhotoCaptureModeChange(val as CaptureMode)}
+              size="sm"
+              layout="fill"
+              isDisabled={isPhotoSessionActive}
+            >
+              <SegmentedControlItem value="manual" label="Manual Snap" />
+              <SegmentedControlItem value="auto" label="Auto 1/s" />
+            </SegmentedControl>
+
+            <HStack gap={2} align="center" justify="between">
+              <Badge
+                variant={isPhotoSessionActive ? 'success' : 'info'}
+                label={isPhotoSessionActive ? 'Session Active' : 'Session Idle'}
+              />
+              <Text type="supporting" color="secondary" size="sm" hasTabularNumbers>
+                {photoFrameCount} frame{photoFrameCount !== 1 ? 's' : ''}
+              </Text>
+            </HStack>
+
+            <HStack gap={2} wrap="wrap">
+              {!isPhotoSessionActive ? (
+                <Button
+                  label="Start Session"
+                  variant="primary"
+                  size="sm"
+                  onClick={onStartPhotoSession}
+                  isDisabled={!isCameraActive}
+                />
+              ) : (
+                <>
+                  <Button
+                    label="Stop Session"
+                    variant="destructive"
+                    size="sm"
+                    onClick={onStopPhotoSession}
+                  />
+                  {photoCaptureMode === 'manual' && (
+                    <Button
+                      label="Capture Frame"
+                      variant="secondary"
+                      size="sm"
+                      onClick={onCapturePhotoFrame}
+                    />
+                  )}
+                </>
+              )}
+            </HStack>
+
+            {photoFrameCount > 0 && (
+              <>
+                <HStack gap={2} wrap="wrap">
+                  <Button
+                    label="Export .zip Photo Pack"
+                    variant="secondary"
+                    size="sm"
+                    onClick={onExportPhotoPack}
+                  />
+                  <Button
+                    label="Reset Session"
+                    variant="ghost"
+                    size="sm"
+                    onClick={onResetPhotoSession}
+                  />
+                </HStack>
+
+                <VStack gap={1}>
+                  <Text type="label" size="sm">
+                    3D Reconstruction Webhook URL (optional)
+                  </Text>
+                  <TextInput
+                    label=""
+                    value={webhookUrl}
+                    onChange={(val: string) => onWebhookUrlChange(val)}
+                    placeholder="https://your-service.com/api/process"
+                    width="100%"
+                  />
+                </VStack>
+
+                {webhookUrl && (
+                  <Button
+                    label={isWebhookSubmitting ? 'Submitting...' : 'Submit to Webhook'}
+                    variant="primary"
+                    size="sm"
+                    onClick={onSubmitToWebhook}
+                    isDisabled={isWebhookSubmitting}
+                  />
+                )}
+              </>
+            )}
           </VStack>
         </Section>
 
