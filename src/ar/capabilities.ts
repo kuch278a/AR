@@ -4,6 +4,8 @@ export interface RuntimeCapabilities {
   hasWebXr: boolean;
   supportsImmersiveAr: boolean;
   isSecureContext: boolean;
+  isIos: boolean;
+  supportsQuickLook: boolean;
 }
 
 export async function detectCapabilities(): Promise<RuntimeCapabilities> {
@@ -35,11 +37,17 @@ export async function detectCapabilities(): Promise<RuntimeCapabilities> {
     }
   }
 
+  const userAgent = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  const isIos = /iPhone|iPad|iPod/.test(userAgent);
+  const supportsQuickLook = isIos && /Safari/.test(userAgent);
+
   return {
     hasCamera,
     hasWebGpu,
     hasWebXr,
     supportsImmersiveAr,
     isSecureContext,
+    isIos,
+    supportsQuickLook,
   };
 }
