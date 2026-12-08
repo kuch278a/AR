@@ -92,6 +92,46 @@ npm run build
 npm run preview
 ```
 
+## Deployment
+
+### Quick Deploy to Vercel (Frontend)
+
+```bash
+# Install Vercel CLI
+npm install -g vercel
+
+# Deploy
+npm run deploy
+
+# Or use the deployment script
+./deploy.sh      # macOS/Linux
+./deploy.ps1     # Windows
+```
+
+### Backend Deployment Options
+
+Choose one:
+
+**Option 1: Railway (Easiest)**
+```bash
+cd server
+npm install -g @railway/cli
+railway login
+railway up
+```
+
+**Option 2: Render**
+- Push to GitHub
+- Connect at [render.com](https://render.com)
+- Use `server/render.yaml` config
+
+**Option 3: DigitalOcean App Platform**
+- Push to GitHub
+- Create app at [digitalocean.com](https://www.digitalocean.com/products/app-platform)
+- Select `server` directory
+
+See [DEPLOYMENT.md](./DEPLOYMENT.md) for detailed deployment guide with all options.
+
 ## Testing
 
 ```bash

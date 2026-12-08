@@ -1,0 +1,25 @@
+# Server files (deployed separately)
+server/
+
+# Development files
+node_modules/
+.git/
+.vscode/
+*.log
+
+# Build artifacts
+dist/
+.cache/
+*.tsbuildinfo
+
+# Environment files
+.env.local
+.env.*.local
+
+# Testing
+coverage/
+
+# Temporary
+temp/
+uploads/
+outputs/

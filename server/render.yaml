@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: ar-photogrammetry-backend
+    env: docker
+    region: oregon
+    plan: standard
+    dockerfilePath: ./Dockerfile
+    dockerContext: ./
+    envVars:
+      - key: PORT
+        value: 3001
+      - key: NODE_ENV
+        value: production
+      - key: OUTPUT_DIR
+        value: /app/outputs
+      - key: TEMP_DIR
+        value: /app/temp
+    disk:
+      name: photogrammetry-storage
+      mountPath: /app/outputs
+      sizeGB: 10
+    healthCheckPath: /api/health
+    autoDeploy: true

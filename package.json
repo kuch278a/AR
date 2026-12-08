@@ -1,7 +1,7 @@
 {
   "name": "live-depth-webar",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -13,7 +13,9 @@
     "server:dev": "cd server && npm run dev",
     "server:docker": "cd server && docker-compose up -d",
     "server:stop": "cd server && docker-compose down",
-    "setup": "npm install && npm run server:install"
+    "setup": "npm install && npm run server:install",
+    "deploy": "vercel --prod",
+    "deploy:preview": "vercel"
   },
   "dependencies": {
     "@astryxdesign/core": "^0.7.19",
