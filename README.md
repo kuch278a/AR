@@ -5,6 +5,12 @@ A real-time WebAR application that uses machine learning to estimate depth from 
 ## Features
 
 - **Real-time Depth Estimation**: Uses Hugging Face Transformers to generate depth maps from camera feeds or images
+- **Multi-Photo Photogrammetry**: Capture multiple angles and reconstruct full 3D models (like Polycam)
+  - Manual or auto-capture modes
+  - Guided capture workflow with tips
+  - Frame preview and management
+  - Backend processing with COLMAP
+  - GLB export for WebXR/AR
 - **Multiple Input Sources**:
   - Live camera feed (front/back camera)
   - Upload custom images
@@ -41,17 +47,36 @@ A real-time WebAR application that uses machine learning to estimate depth from 
 git clone https://github.com/kuch278a/ar-depth-webar.git
 cd ar-depth-webar
 
-# Install dependencies
-npm install
+# Install both frontend and backend dependencies
+npm run setup
+
+# OR install separately:
+npm install          # Frontend
+cd server && npm install  # Backend (optional, for photogrammetry)
 ```
 
-## Development
+## Quick Start
+
+### Frontend Only (Depth Estimation)
 
 ```bash
-# Start development server (HTTP)
-npm run dev
-
 # Start development server with HTTPS (required for camera/WebXR)
+npm run dev:https
+```
+
+### Full Stack (with Photogrammetry)
+
+**Terminal 1 - Backend:**
+```bash
+# Option A: Docker (recommended)
+npm run server:docker
+
+# Option B: Local (requires COLMAP installed)
+npm run server:dev
+```
+
+**Terminal 2 - Frontend:**
+```bash
 npm run dev:https
 ```
 
@@ -76,6 +101,8 @@ npm test
 
 ## Usage
 
+### Single-Photo Depth Mode
+
 1. **Select Input Source**: Choose from camera, sample image, uploaded image, or 3D model
 2. **Camera Mode**: 
    - Toggle between front and back camera
@@ -87,14 +114,33 @@ npm test
    - Object scale and rotation
 4. **AR Mode**: Click "Enter AR" on compatible devices to view in immersive AR
 
+### Multi-Photo Photogrammetry Mode
+
+1. **Enable Camera**: Click "Live Camera" and grant permissions
+2. **Open Controls**: Click "Controls" button → scroll to "Multi-Angle Photo Scan"
+3. **Choose Mode**:
+   - **Manual**: Click "Capture Frame" for each photo
+   - **Auto**: Photos taken automatically every 1 second
+4. **Start Session**: Click "Start Session" and follow the guide
+5. **Capture**: Walk around the object, capturing 15-20 photos from all angles
+6. **Submit**: Enter backend URL (`http://localhost:3001/api/process`) and click "Submit to Webhook"
+7. **Wait**: Processing takes 2-5 minutes
+8. **Load Model**: Click "Load 3D Model" when complete
+9. **AR Preview**: Click "Enter AR" to place the reconstructed model in your space
+
+See [PHOTOGRAMMETRY_SETUP.md](./PHOTOGRAMMETRY_SETUP.md) for detailed photogrammetry guide.
+
 ## Project Structure
 
 ```
 src/
+├── api/                 # API clients and integrations
+│   └── photogrammetryClient.ts
 ├── ar/                  # AR scene management and camera control
 │   ├── arSceneManager.ts
 │   ├── cameraFeed.ts
-│   └── capabilities.ts
+│   ├── capabilities.ts
+│   └── multiPhotoCapture.ts
 ├── worker/              # Web Worker for ML inference
 │   ├── depthWorker.ts
 │   ├── depthClient.ts
@@ -102,11 +148,23 @@ src/
 ├── geometry/            # Depth-to-mesh conversion
 │   └── depthToMesh.ts
 ├── assets/              # Asset loading and adaptation
-│   └── assetAdapter.ts
+│   ├── assetAdapter.ts
+│   └── assetExporter.ts
 ├── ui/                  # React UI components
 │   ├── ArHud.tsx
-│   └── ControlPanel.tsx
+│   ├── ControlPanel.tsx
+│   ├── PhotoCaptureGuide.tsx
+│   ├── PhotoFramePreview.tsx
+│   ├── ReconstructionStatus.tsx
+│   └── ShareDialog.tsx
 └── __tests__/           # Test suite
+
+server/
+├── photogrammetryServer.ts  # Main API server
+├── convert_ply_to_glb.py    # Mesh conversion script
+├── Dockerfile               # Container definition
+├── docker-compose.yml       # Service orchestration
+└── package.json             # Backend dependencies
 ```
 
 ## Browser Support
@@ -126,6 +184,12 @@ src/
 - WebXR immersive AR requires HTTPS and compatible hardware
 - Camera access requires user permission
 - Large images may take longer to process
+- **Photogrammetry**:
+  - Requires backend server running
+  - Minimum 3 photos (15+ recommended for quality)
+  - Processing time: 2-5 minutes per reconstruction
+  - Best results with textured, non-reflective objects
+  - Requires good lighting and steady camera work
 
 ## Contributing
 

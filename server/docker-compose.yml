@@ -1,0 +1,20 @@
+version: '3.8'
+
+services:
+  photogrammetry:
+    build: .
+    ports:
+      - "3001:3001"
+    volumes:
+      - ./outputs:/app/outputs
+      - ./temp:/app/temp
+      - ./uploads:/app/uploads
+    environment:
+      - PORT=3001
+      - OUTPUT_DIR=/app/outputs
+      - TEMP_DIR=/app/temp
+      - BASE_URL=http://localhost:3001
+      - NODE_ENV=production
+    restart: unless-stopped
+    mem_limit: 8g
+    cpus: 4

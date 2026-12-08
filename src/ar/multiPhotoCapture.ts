@@ -113,6 +113,23 @@ export class MultiPhotoCaptureSession {
   }
 
   /**
+   * Remove a specific frame by index
+   */
+  removeFrame(index: number): void {
+    if (index >= 0 && index < this.frames.length) {
+      this.frames.splice(index, 1);
+      this.onFrameCaptured?.(this.frames.length);
+    }
+  }
+
+  /**
+   * Get all frames (for preview purposes)
+   */
+  getFrames(): PhotoFrame[] {
+    return [...this.frames];
+  }
+
+  /**
    * Exports all captured frames as a .zip Photo Pack with manifest.json.
    */
   exportPhotoPack(): Blob {
