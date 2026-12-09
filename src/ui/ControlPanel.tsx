@@ -11,8 +11,11 @@ import { Switch } from '@astryxdesign/core/Switch';
 import { Text } from '@astryxdesign/core/Text';
 import { TextInput } from '@astryxdesign/core/TextInput';
 import { Badge } from '@astryxdesign/core/Badge';
+import { PhotoCaptureGuide } from './PhotoCaptureGuide';
+import { PhotoFramePreview } from './PhotoFramePreview';
 import type { DepthGeometryMode } from '../geometry/depthToMesh';
 import type { CaptureMode } from '../ar/multiPhotoCapture';
+import type { PhotoFrame } from '../ar/multiPhotoCapture';
 
 export type InputSourceMode = 'sample' | 'camera' | 'image' | 'glb';
 
@@ -44,6 +47,8 @@ export interface ControlPanelProps {
   onPhotoCaptureModeChange: (mode: CaptureMode) => void;
   isPhotoSessionActive: boolean;
   photoFrameCount: number;
+  frames: PhotoFrame[];
+  onRemoveFrame: (index: number) => void;
   onStartPhotoSession: () => void;
   onStopPhotoSession: () => void;
   onCapturePhotoFrame: () => void;
@@ -91,6 +96,8 @@ export function ControlPanel({
   onPhotoCaptureModeChange,
   isPhotoSessionActive,
   photoFrameCount,
+  frames,
+  onRemoveFrame,
   onStartPhotoSession,
   onStopPhotoSession,
   onCapturePhotoFrame,
@@ -273,6 +280,14 @@ export function ControlPanel({
               </Text>
             </HStack>
 
+            {frames.length > 0 && (
+              <PhotoFramePreview
+                frames={frames}
+                onRemoveFrame={onRemoveFrame}
+                maxVisible={8}
+              />
+            )}
+
             <VStack gap={1}>
               <Text type="label" size="sm">
                 Reconstruction quality preset
@@ -326,6 +341,15 @@ export function ControlPanel({
                 </>
               )}
             </HStack>
+
+            {isPhotoSessionActive && (
+              <PhotoCaptureGuide
+                isSessionActive={isPhotoSessionActive}
+                frameCount={photoFrameCount}
+                captureMode={photoCaptureMode}
+                onDismiss={() => {}}
+              />
+            )}
 
             {photoFrameCount > 0 && (
               <>

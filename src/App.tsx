@@ -93,6 +93,7 @@ export default function App() {
   const [photoSession, setPhotoSession] = useState<MultiPhotoCaptureSession | null>(null);
   const [isPhotoSessionActive, setIsPhotoSessionActive] = useState(false);
   const [photoFrameCount, setPhotoFrameCount] = useState(0);
+  const frames = photoSession?.getFrames() ?? [];
   const photogrammetryApi = (import.meta.env.VITE_PHOTOGRAMMETRY_API as string | undefined) ?? '';
   const defaultWebhookUrl = photogrammetryApi ? `${photogrammetryApi.replace(/\/+$/, '')}/api/process` : '';
   const webhookUrl = defaultWebhookUrl;
@@ -485,6 +486,15 @@ export default function App() {
     setPhotoFrameCount(0);
   }, [photoSession]);
 
+  const handleRemoveFrame = useCallback(
+    (index: number) => {
+      if (!photoSession) return;
+      photoSession.removeFrame(index);
+      setPhotoFrameCount(photoSession.getFrameCount());
+    },
+    [photoSession]
+  );
+
   const handleSubmitToWebhook = useCallback(async () => {
     if (!photoSession) return;
     if (!effectiveWebhookUrl) {
@@ -648,6 +658,8 @@ export default function App() {
           onPhotoCaptureModeChange={setPhotoCaptureMode}
           isPhotoSessionActive={isPhotoSessionActive}
           photoFrameCount={photoFrameCount}
+          frames={frames}
+          onRemoveFrame={handleRemoveFrame}
           onStartPhotoSession={handleStartPhotoSession}
           onStopPhotoSession={handleStopPhotoSession}
           onCapturePhotoFrame={handleCapturePhotoFrame}

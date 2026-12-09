@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack, VStack } from '@astryxdesign/core';
@@ -31,7 +31,7 @@ export function PhotoFramePreview({
     // Generate thumbnails for visible frames
     const visibleFrames = frames.slice(-maxVisible);
     const urls = visibleFrames.map((frame) => {
-      const blob = new Blob([frame.jpeg], { type: 'image/jpeg' });
+      const blob = new Blob([frame.jpeg as unknown as BlobPart], { type: 'image/jpeg' });
       return URL.createObjectURL(blob);
     });
 
@@ -50,7 +50,7 @@ export function PhotoFramePreview({
   const hiddenCount = frames.length - visibleFrames.length;
 
   return (
-    <Card variant="muted" padding={3} elevation="sm">
+    <Card variant="muted" padding={3} elevation="none">
       <VStack gap={2}>
         <HStack justify="between" align="center">
           <Heading level={5} weight="medium">
@@ -65,81 +65,52 @@ export function PhotoFramePreview({
           </Text>
         )}
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fill, minmax(80px, 1fr))',
-            gap: 'var(--spacing-2)',
-          }}
-        >
+        <HStack wrap="wrap" gap={2} align="start">
           {thumbnails.map((url, idx) => {
             const actualIndex = frames.length - maxVisible + idx;
             const isSelected = selectedIndex === actualIndex;
 
             return (
-              <div
+              <Card
                 key={actualIndex}
-                style={{
-                  position: 'relative',
-                  aspectRatio: '4/3',
-                  borderRadius: 'var(--radius-sm)',
-                  overflow: 'hidden',
-                  border: isSelected
-                    ? '2px solid var(--color-accent-solid)'
-                    : '1px solid var(--color-border-default)',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s ease',
-                }}
+                variant={isSelected ? 'default' : 'muted'}
+                padding={0}
+                elevation={isSelected ? 'med' : 'none'}
+                width="96px"
+                height="72px"
                 onClick={() => setSelectedIndex(isSelected ? null : actualIndex)}
               >
-                <img
-                  src={url}
-                  alt={`Frame ${actualIndex + 1}`}
-                  style={{
-                    width: '100%',
-                    height: '100%',
-                    objectFit: 'cover',
-                  }}
-                />
-                <div
-                  style={{
-                    position: 'absolute',
-                    bottom: 2,
-                    right: 2,
-                    backgroundColor: 'rgba(0, 0, 0, 0.7)',
-                    color: 'white',
-                    fontSize: '10px',
-                    padding: '2px 4px',
-                    borderRadius: '2px',
-                    fontWeight: 600,
-                  }}
-                >
-                  {actualIndex + 1}
-                </div>
-                {onRemoveFrame && isSelected && (
-                  <div
+                <VStack gap={0} width="100%" height="100%">
+                  <img
+                    src={url}
+                    alt={`Frame ${actualIndex + 1}`}
                     style={{
-                      position: 'absolute',
-                      top: 2,
-                      right: 2,
+                      width: '100%',
+                      height: '100%',
+                      objectFit: 'cover',
+                      display: 'block',
                     }}
-                  >
-                    <Button
-                      label="×"
-                      variant="destructive"
-                      size="sm"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onRemoveFrame(actualIndex);
-                        setSelectedIndex(null);
-                      }}
-                    />
-                  </div>
+                  />
+                  <HStack justify="end" width="100%" paddingBlockStart={0} paddingBlockEnd={0} paddingInlineStart={1} paddingInlineEnd={1}>
+                    <Badge variant="info" label={String(actualIndex + 1)} />
+                  </HStack>
+                </VStack>
+                {onRemoveFrame && isSelected && (
+                  <Button
+                    label="Remove"
+                    variant="destructive"
+                    size="sm"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRemoveFrame(actualIndex);
+                      setSelectedIndex(null);
+                    }}
+                  />
                 )}
-              </div>
+              </Card>
             );
           })}
-        </div>
+        </HStack>
 
         {selectedIndex !== null && (
           <Text size="sm" color="secondary">

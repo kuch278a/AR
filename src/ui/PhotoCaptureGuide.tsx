@@ -4,6 +4,7 @@ import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
 import { HStack, VStack } from '@astryxdesign/core';
 import { List, ListItem } from '@astryxdesign/core/List';
+import { ProgressBar } from '@astryxdesign/core/ProgressBar';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import { Badge } from '@astryxdesign/core/Badge';
@@ -89,64 +90,42 @@ export function PhotoCaptureGuide({
               label={`${frameCount}/${recommendedCount}`}
             />
           </HStack>
-          <div
-            style={{
-              width: '100%',
-              height: 6,
-              backgroundColor: 'var(--color-bg-muted)',
-              borderRadius: 'var(--radius-sm)',
-              overflow: 'hidden',
-            }}
-          >
-            <div
-              style={{
-                width: `${progress}%`,
-                height: '100%',
-                backgroundColor:
-                  captureStatus === 'excellent' || captureStatus === 'good'
-                    ? 'var(--color-accent-solid)'
-                    : 'var(--color-info-solid)',
-                transition: 'width 0.3s ease',
-              }}
-            />
-          </div>
+          <ProgressBar
+            label="Capture Progress"
+            value={progress}
+            max={100}
+            hasValueLabel
+            variant={
+              captureStatus === 'excellent' || captureStatus === 'good'
+                ? 'success'
+                : 'accent'
+            }
+          />
         </VStack>
 
         <VStack gap={1}>
           <Text type="label" size="sm" weight="medium">
             Best Practices
           </Text>
-          <List variant="unordered" spacing="compact">
-            <ListItem>
-              <Text size="sm" color="secondary">
-                Walk around the object in a {captureMode === 'auto' ? 'smooth circle' : 'circle, capturing from multiple angles'}
-              </Text>
-            </ListItem>
-            <ListItem>
-              <Text size="sm" color="secondary">
-                Keep the object centered in frame
-              </Text>
-            </ListItem>
-            <ListItem>
-              <Text size="sm" color="secondary">
-                Maintain consistent distance (2-5 feet)
-              </Text>
-            </ListItem>
-            <ListItem>
-              <Text size="sm" color="secondary">
-                Capture high and low angles for complete coverage
-              </Text>
-            </ListItem>
-            <ListItem>
-              <Text size="sm" color="secondary">
-                Avoid motion blur — hold steady when {captureMode === 'auto' ? 'moving' : 'capturing'}
-              </Text>
-            </ListItem>
-            <ListItem>
-              <Text size="sm" color="secondary">
-                Ensure good, even lighting
-              </Text>
-            </ListItem>
+          <List density="compact">
+            <ListItem label={<Text size="sm" color="secondary">
+              Walk around the object in a {captureMode === 'auto' ? 'smooth circle' : 'circle, capturing from multiple angles'}
+            </Text>} />
+            <ListItem label={<Text size="sm" color="secondary">
+              Keep the object centered in frame
+            </Text>} />
+            <ListItem label={<Text size="sm" color="secondary">
+              Maintain consistent distance (2-5 feet)
+            </Text>} />
+            <ListItem label={<Text size="sm" color="secondary">
+              Capture high and low angles for complete coverage
+            </Text>} />
+            <ListItem label={<Text size="sm" color="secondary">
+              Avoid motion blur — hold steady when {captureMode === 'auto' ? 'moving' : 'capturing'}
+            </Text>} />
+            <ListItem label={<Text size="sm" color="secondary">
+              Ensure good, even lighting
+            </Text>} />
           </List>
         </VStack>
 
