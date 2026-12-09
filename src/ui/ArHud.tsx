@@ -125,7 +125,6 @@ export function ArHudHeader({
                   onChange={(val) => onSelectSourceMode(val as InputSourceMode)}
                   size="sm"
                 >
-                  <SegmentedControlItem value="sample" label="Sample" />
                   <SegmentedControlItem
                     value="camera"
                     label="Live Camera"

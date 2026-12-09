@@ -59,7 +59,7 @@ export default function App() {
   const lastDepthRef = useRef<LastDepthCapture | null>(null);
 
   const [capabilities, setCapabilities] = useState<RuntimeCapabilities>(INITIAL_CAPABILITIES);
-  const [sourceMode, setSourceMode] = useState<InputSourceMode>('sample');
+  const [sourceMode, setSourceMode] = useState<InputSourceMode>('camera');
   const [facingMode, setFacingMode] = useState<CameraFacingMode>('environment');
   const [isCameraActive, setIsCameraActive] = useState(false);
   const [isLiveStreaming, setIsLiveStreaming] = useState(true);
@@ -298,7 +298,6 @@ export default function App() {
         }
       } catch (error) {
         setIsCameraActive(false);
-        setSourceMode('sample');
         setErrorMessage(
           error instanceof Error
             ? error.message
@@ -308,6 +307,20 @@ export default function App() {
     },
     []
   );
+
+  // Phone-first: auto-start live camera on mount when a camera is available.
+  useEffect(() => {
+    if (
+      !capabilities.hasCamera ||
+      sourceMode !== 'camera' ||
+      isCameraActive ||
+      !modelReady ||
+      isXrActive
+    ) {
+      return;
+    }
+    void startLiveCamera(facingMode);
+  }, [capabilities.hasCamera, sourceMode, isCameraActive, modelReady, isXrActive, facingMode, startLiveCamera]);
 
   const handleSelectSourceMode = useCallback(
     (nextMode: InputSourceMode) => {

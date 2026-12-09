@@ -2,7 +2,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import basicSsl from '@vitejs/plugin-basic-ssl';
-import { lanSharePlugin } from './server/lanSharePlugin';
+import { lanSharePlugin } from './server/lanSharePlugin.ts';
 
 export default defineConfig(({ mode }) => ({
   base: './',
