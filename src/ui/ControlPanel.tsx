@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button } from '@astryxdesign/core/Button';
 import { Divider } from '@astryxdesign/core/Divider';
 import { Drawer } from '@astryxdesign/core/Drawer';
@@ -50,9 +50,13 @@ export interface ControlPanelProps {
   onExportPhotoPack: () => void;
   onResetPhotoSession: () => void;
   webhookUrl: string;
-  onWebhookUrlChange: (url: string) => void;
+  defaultWebhookUrl: string;
+  webhookOverride: string;
+  onWebhookOverrideChange: (url: string) => void;
   onSubmitToWebhook: () => void;
   isWebhookSubmitting: boolean;
+  preset: 'fast' | 'balanced' | 'high';
+  onPresetChange: (preset: 'fast' | 'balanced' | 'high') => void;
 }
 
 function toSingleNumber(value: number | [number, number]): number {
@@ -93,11 +97,17 @@ export function ControlPanel({
   onExportPhotoPack,
   onResetPhotoSession,
   webhookUrl,
-  onWebhookUrlChange,
+  defaultWebhookUrl,
+  webhookOverride,
+  onWebhookOverrideChange,
   onSubmitToWebhook,
   isWebhookSubmitting,
+  preset,
+  onPresetChange,
 }: ControlPanelProps) {
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const [isAdvancedOverride, setIsAdvancedOverride] = useState(false);
+  const effectiveWebhookUrl = webhookOverride || webhookUrl || defaultWebhookUrl;
 
   useEffect(() => {
     const el = panelRef.current;
@@ -263,6 +273,31 @@ export function ControlPanel({
               </Text>
             </HStack>
 
+            <VStack gap={1}>
+              <Text type="label" size="sm">
+                Reconstruction quality preset
+              </Text>
+              <SegmentedControl
+                label="Reconstruction preset"
+                value={preset}
+                onChange={(val) => onPresetChange(val as 'fast' | 'balanced' | 'high')}
+                size="sm"
+                layout="fill"
+                isDisabled={isPhotoSessionActive}
+              >
+                <SegmentedControlItem value="fast" label="Fast" />
+                <SegmentedControlItem value="balanced" label="Balanced" />
+                <SegmentedControlItem value="high" label="High" />
+              </SegmentedControl>
+              <Text type="supporting" color="secondary" size="sm">
+                {preset === 'fast'
+                  ? 'Smaller images, sequential matching — quicker, lower detail.'
+                  : preset === 'high'
+                    ? 'Larger images, exhaustive matching — slower, higher detail.'
+                    : 'Balanced speed and detail.'}
+              </Text>
+            </VStack>
+
             <HStack gap={2} wrap="wrap">
               {!isPhotoSessionActive ? (
                 <Button
@@ -309,20 +344,36 @@ export function ControlPanel({
                   />
                 </HStack>
 
-                <VStack gap={1}>
-                  <Text type="label" size="sm">
-                    3D Reconstruction Webhook URL (optional)
-                  </Text>
-                  <TextInput
-                    label=""
-                    value={webhookUrl}
-                    onChange={(val: string) => onWebhookUrlChange(val)}
-                    placeholder="https://your-service.com/api/process"
-                    width="100%"
-                  />
+                <VStack gap={2}>
+                  <HStack align="center" justify="between" width="100%">
+                    <VStack gap={1}>
+                      <Text type="label" size="sm">
+                        3D Reconstruction Backend URL
+                      </Text>
+                      <Text type="supporting" color="secondary" size="sm">
+                        {effectiveWebhookUrl || 'Not configured — set VITE_PHOTOGRAMMETRY_API'}
+                      </Text>
+                    </VStack>
+                    <Switch
+                      label="Advanced: override URL"
+                      value={isAdvancedOverride}
+                      onChange={setIsAdvancedOverride}
+                      size="sm"
+                      labelSpacing="spread"
+                    />
+                  </HStack>
+                  {isAdvancedOverride && (
+                    <TextInput
+                      label=""
+                      value={webhookOverride}
+                      onChange={(val: string) => onWebhookOverrideChange(val)}
+                      placeholder={defaultWebhookUrl || 'http://localhost:3001/api/process'}
+                      width="100%"
+                    />
+                  )}
                 </VStack>
 
-                {webhookUrl && (
+                {effectiveWebhookUrl && (
                   <Button
                     label={isWebhookSubmitting ? 'Submitting...' : 'Submit to Webhook'}
                     variant="primary"

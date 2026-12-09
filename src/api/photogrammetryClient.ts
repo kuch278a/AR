@@ -1,16 +1,21 @@
 export interface JobStatus {
   id: string;
-  status: 'processing' | 'completed' | 'failed';
+  status: 'processing' | 'completed' | 'failed' | 'queued';
   progress: number;
+  stage?: string;
+  stageDescription?: string;
   glbUrl?: string;
   error?: string;
   createdAt: number;
   frameCount?: number;
+  photoCount?: number;
+  preset?: string;
 }
 
 export interface SubmitResponse {
   jobId: string;
   statusUrl: string;
+  queuePosition?: number;
 }
 
 export class PhotogrammetryClient {
@@ -26,9 +31,15 @@ export class PhotogrammetryClient {
   /**
    * Submit a photo pack for reconstruction
    */
-  async submitPhotoPack(photoPack: Blob): Promise<SubmitResponse> {
+  async submitPhotoPack(
+    photoPack: Blob,
+    options?: { preset?: string }
+  ): Promise<SubmitResponse> {
     const formData = new FormData();
     formData.append('photoPack', photoPack, 'capture.zip');
+    if (options?.preset) {
+      formData.append('preset', options.preset);
+    }
 
     const response = await fetch(`${this.baseUrl}/api/process`, {
       method: 'POST',

@@ -292,13 +292,41 @@ docker-compose logs -f
 ## Production Deployment
 
 For production use:
-1. **Queue system**: Add Bull/BullMQ for job management
-2. **Cloud storage**: Store outputs on S3/Cloud Storage
-3. **Scaling**: Deploy multiple worker containers
-4. **GPU**: Use CUDA-enabled COLMAP for 10x speedup
-5. **CDN**: Serve GLB files through CDN
-6. **Auth**: Add API authentication
-7. **Rate limiting**: Prevent abuse
+
+1. **Job queue & persistence**: Jobs are persisted to `server/jobs/` and survive restarts. An in-process queue limits concurrent COLMAP jobs (`MAX_CONCURRENT_JOBS`, default 1) so heavy jobs cannot kill the machine.
+2. **Authentication**: Set `PHOTOGRAMMETRY_API_KEY` and send it as the `x-api-key` header (or `Authorization: Bearer`) on `POST /api/process`.
+3. **Rate limiting**: `POST /api/process` is rate-limited (10 requests/min by default); all endpoints are globally limited (100/min).
+4. **CORS**: Restrict via `CORS_ORIGINS` (comma-separated). Default allows all in dev only.
+5. **Limits**: `MAX_UPLOAD_MB` (default 100) and `MAX_PHOTOS` (default 100); minimum 3 photos always enforced.
+6. **Cloud storage**: Store outputs on S3/R2 by pointing `OUTPUT_DIR` or serving via CDN.
+7. **GPU**: Use a CUDA-enabled COLMAP build for faster dense reconstruction.
+8. **Cleanup**: Periodic cleanup removes old jobs (`JOB_RETENTION_HOURS`, default 24h, keep last `MAX_JOBS_KEEP=20`) and temp files.
+
+Recommended production environment variables (`server/.env` or Docker Compose):
+```env
+PORT=3001
+BASE_URL=https://ar-depth-backend.example.com
+PHOTOGRAMMETRY_API_KEY=your-secret-key
+CORS_ORIGINS=https://your-app.vercel.app
+MAX_CONCURRENT_JOBS=1
+MAX_UPLOAD_MB=100
+MAX_PHOTOS=100
+JOB_RETENTION_HOURS=24
+MAX_JOBS_KEEP=20
+NODE_ENV=production
+```
+
+### Quality presets
+
+COLMAP supports `fast`, `balanced` (default), and `high` presets, controllable via the `preset` form field on `POST /api/process`:
+- `fast`: 1600 px max image size, sequential matcher
+- `balanced`: 2400 px, exhaustive matcher
+- `high`: 3200 px, exhaustive matcher
+
+### Health check
+
+`GET /api/health` verifies COLMAP and Python/trimesh are available and reports queue depth. It returns `200` when healthy, `503` otherwise.
+
 
 ## Next Steps
 

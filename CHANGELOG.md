@@ -2,6 +2,31 @@
 
 All notable changes to AR Depth WebAR project.
 
+## [0.2.1] - 2026-12-09
+
+### 🔒 Backend hardening (server/photogrammetryServer.ts)
+
+- **Job persistence**: Jobs stored as JSON in `server/jobs/`; survive server restarts. Unfinished jobs are re-queued on startup.
+- **In-process queue**: Max concurrency (`MAX_CONCURRENT_JOBS`, default 1) prevents multiple heavy COLMAP jobs from overloading the host.
+- **Better errors**: stdout/stderr captured per COLMAP step with friendly messages (e.g. "too few features", "not enough overlap").
+- **Periodic cleanup**: Old temp dirs, job records, and orphaned GLBs pruned (keep last 20 jobs or jobs < 24h).
+- **Security**: Optional API key auth (`PHOTOGRAMMETRY_API_KEY`), rate limiting, CORS origin restriction, upload size and photo-count limits.
+- **COLMAP presets**: Fast / Balanced / High quality presets (`--SiftExtraction.max_image_size`, sequential matcher).
+- **Health check**: Verifies COLMAP + Python/trimesh availability.
+
+### 🎨 Frontend UX
+
+- Backend URL auto-detected from `VITE_PHOTOGRAMMETRY_API` (advanced override available).
+- Progress reflects real COLMAP stage names instead of fixed percentages.
+- Pre-submit validation (minimum 3 photos, 15+ recommended warning).
+- Async submit → poll → load model flow.
+
+### 📝 Documentation
+
+- Removed delivery/AI docs (`DELIVERY_SUMMARY.md`, `DEPLOYMENT_SUMMARY.md`, `DEPLOY_QUICK_REFERENCE.md`, `GEMINI.md`, `BEFORE_AFTER.md`, `CHANGES.md`, `QUICKSTART.md`).
+- Fixed README clone URL to `YOUR_USERNAME/ar-depth-webar.git`.
+- Consolidated docs: `README.md`, `PHOTOGRAMMETRY_SETUP.md`, `DEPLOYMENT.md`, `CHANGELOG.md`.
+
 ## [0.2.0] - 2026-12-08
 
 ### 🎉 Major Features Added
@@ -75,15 +100,10 @@ All notable changes to AR Depth WebAR project.
 
 **New Files:**
 - `PHOTOGRAMMETRY_SETUP.md` - Complete setup guide
-- `QUICKSTART.md` - 5-minute getting started
-- `CHANGES.md` - Implementation summary
 - `CHANGELOG.md` - This file
-- `setup.sh` - Bash setup script (macOS/Linux)
-- `setup.ps1` - PowerShell setup script (Windows)
-- `.env.example` - Environment configuration template
 
 **Updated Files:**
-- `README.md` - Added photogrammetry sections
+- `README.md` - Added photogrammetry sections, fixed clone URL
 - `package.json` - Added backend management scripts
 - `AGENTS.md` - Updated project guidance
 

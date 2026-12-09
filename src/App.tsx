@@ -21,8 +21,10 @@ import {
 import { MultiPhotoCaptureSession, type CaptureMode } from './ar/multiPhotoCapture';
 import { DepthClient } from './worker/depthClient';
 import type { InferenceBackend } from './worker/depthTypes';
+import { PhotogrammetryClient } from './api/photogrammetryClient';
 import { ArHudFooter, ArHudHeader } from './ui/ArHud';
 import { ControlPanel, type InputSourceMode } from './ui/ControlPanel';
+import { ReconstructionStatus, type ReconstructionJob } from './ui/ReconstructionStatus';
 import { ShareDialog } from './ui/ShareDialog';
 
 interface LastDepthCapture {
@@ -91,8 +93,16 @@ export default function App() {
   const [photoSession, setPhotoSession] = useState<MultiPhotoCaptureSession | null>(null);
   const [isPhotoSessionActive, setIsPhotoSessionActive] = useState(false);
   const [photoFrameCount, setPhotoFrameCount] = useState(0);
-  const [webhookUrl, setWebhookUrl] = useState('');
+  const photogrammetryApi = (import.meta.env.VITE_PHOTOGRAMMETRY_API as string | undefined) ?? '';
+  const defaultWebhookUrl = photogrammetryApi ? `${photogrammetryApi.replace(/\/+$/, '')}/api/process` : '';
+  const webhookUrl = defaultWebhookUrl;
+  const [webhookOverride, setWebhookOverride] = useState('');
+  const effectiveWebhookUrl = webhookOverride || webhookUrl || defaultWebhookUrl;
   const [isWebhookSubmitting, setIsWebhookSubmitting] = useState(false);
+
+  const [reconstructionJob, setReconstructionJob] = useState<ReconstructionJob | null>(null);
+  const [reconstructionPreset, setReconstructionPreset] = useState<'fast' | 'balanced' | 'high'>('balanced');
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const rebuildFromLastCapture = useCallback(
     (capture: LastDepthCapture | null) => {
@@ -476,27 +486,79 @@ export default function App() {
   }, [photoSession]);
 
   const handleSubmitToWebhook = useCallback(async () => {
-    if (!photoSession || !webhookUrl) return;
+    if (!photoSession) return;
+    if (!effectiveWebhookUrl) {
+      setErrorMessage('No backend URL configured. Set VITE_PHOTOGRAMMETRY_API or override it in Advanced.');
+      return;
+    }
+    if (photoFrameCount < 3) {
+      setErrorMessage(`Capture at least 3 photos before submitting (currently ${photoFrameCount}).`);
+      return;
+    }
+    if (photoFrameCount < 15) {
+      setErrorMessage(
+        `Warning: only ${photoFrameCount} photos captured. 15+ photos are recommended for a good reconstruction. Proceeding anyway.`
+      );
+      // Non-blocking warning; continue below
+    }
 
     try {
       setIsWebhookSubmitting(true);
       setErrorMessage(null);
-      const glbUrl = await photoSession.submitToWebhook(webhookUrl);
-      
-      // Load the resulting .glb
-      const asset = await loadGlbFromUrl(glbUrl, '3D Reconstruction');
-      sceneRef.current?.setAsset(asset);
-      setHasAsset(true);
-      setSourceMode('glb');
+      setReconstructionJob(null);
+      if (abortControllerRef.current) abortControllerRef.current.abort();
+      abortControllerRef.current = new AbortController();
+
+      const photoPack = photoSession.exportPhotoPack();
+      const client = new PhotogrammetryClient(photogrammetryApi);
+      const { jobId } = await client.submitPhotoPack(photoPack, { preset: reconstructionPreset });
+
+      setReconstructionJob({
+        id: jobId,
+        status: 'processing',
+        progress: 0,
+        frameCount: photoFrameCount,
+        preset: reconstructionPreset,
+      });
+
+      void client
+        .pollUntilComplete(
+          jobId,
+          (status) => {
+            setReconstructionJob(status);
+            if (status.status === 'completed' && status.glbUrl) {
+              void loadGlbFromUrl(status.glbUrl, '3D Reconstruction')
+                .then((asset) => {
+                  if (sceneRef.current) {
+                    sceneRef.current.setAsset(asset);
+                    setHasAsset(true);
+                    setSourceMode('glb');
+                    setIsDrawerOpen(false);
+                  }
+                })
+                .catch((loadError) => {
+                  setErrorMessage(
+                    loadError instanceof Error ? loadError.message : 'Failed to load reconstructed model'
+                  );
+                });
+            } else if (status.status === 'failed') {
+              setErrorMessage(status.error ?? 'Reconstruction failed');
+            }
+          },
+          abortControllerRef.current.signal
+        )
+        .catch((err) => {
+          if (err instanceof Error && err.message === 'Polling aborted') return;
+          setErrorMessage(err instanceof Error ? err.message : 'Status polling failed');
+          setIsWebhookSubmitting(false);
+        });
+
       setIsWebhookSubmitting(false);
-      setIsDrawerOpen(false);
     } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : 'Failed to submit to webhook'
-      );
+      setErrorMessage(error instanceof Error ? error.message : 'Failed to submit to webhook');
       setIsWebhookSubmitting(false);
     }
-  }, [photoSession, webhookUrl]);
+  }, [photoSession, photoFrameCount, effectiveWebhookUrl, photogrammetryApi, reconstructionPreset]);
 
   return (
     <Theme theme={themes[defaultThemeSlug]} mode="dark">
@@ -591,11 +653,34 @@ export default function App() {
           onCapturePhotoFrame={handleCapturePhotoFrame}
           onExportPhotoPack={handleExportPhotoPack}
           onResetPhotoSession={handleResetPhotoSession}
-          webhookUrl={webhookUrl}
-          onWebhookUrlChange={setWebhookUrl}
+          webhookUrl={effectiveWebhookUrl}
+          defaultWebhookUrl={defaultWebhookUrl}
+          webhookOverride={webhookOverride}
+          onWebhookOverrideChange={setWebhookOverride}
           onSubmitToWebhook={handleSubmitToWebhook}
           isWebhookSubmitting={isWebhookSubmitting}
+          preset={reconstructionPreset}
+          onPresetChange={setReconstructionPreset}
         />
+
+        {reconstructionJob && (
+          <ReconstructionStatus
+            job={reconstructionJob}
+            onLoadModel={(glbUrl) => {
+              void loadGlbFromUrl(glbUrl, '3D Reconstruction').then((asset) => {
+                if (sceneRef.current) {
+                  sceneRef.current.setAsset(asset);
+                  setHasAsset(true);
+                  setSourceMode('glb');
+                }
+              });
+            }}
+            onDismiss={() => {
+              setReconstructionJob(null);
+              if (abortControllerRef.current) abortControllerRef.current.abort();
+            }}
+          />
+        )}
 
         <ShareDialog
           isOpen={isShareDialogOpen}

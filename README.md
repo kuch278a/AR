@@ -44,7 +44,7 @@ A real-time WebAR application that uses machine learning to estimate depth from 
 
 ```bash
 # Clone the repository
-git clone https://github.com/kuch278a/ar-depth-webar.git
+git clone https://github.com/YOUR_USERNAME/ar-depth-webar.git
 cd ar-depth-webar
 
 # Install both frontend and backend dependencies
@@ -163,7 +163,7 @@ npm test
    - **Auto**: Photos taken automatically every 1 second
 4. **Start Session**: Click "Start Session" and follow the guide
 5. **Capture**: Walk around the object, capturing 15-20 photos from all angles
-6. **Submit**: Enter backend URL (`http://localhost:3001/api/process`) and click "Submit to Webhook"
+6. **Submit**: The backend URL is auto-detected from `VITE_PHOTOGRAMMETRY_API` (Advanced allows overriding it) and click "Submit to Webhook"
 7. **Wait**: Processing takes 2-5 minutes
 8. **Load Model**: Click "Load 3D Model" when complete
 9. **AR Preview**: Click "Enter AR" to place the reconstructed model in your space

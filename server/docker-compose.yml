@@ -9,12 +9,23 @@ services:
       - ./outputs:/app/outputs
       - ./temp:/app/temp
       - ./uploads:/app/uploads
+      - ./jobs:/app/jobs
     environment:
       - PORT=3001
       - OUTPUT_DIR=/app/outputs
       - TEMP_DIR=/app/temp
+      - UPLOAD_DIR=/app/uploads
+      - JOBS_DIR=/app/jobs
       - BASE_URL=http://localhost:3001
       - NODE_ENV=production
+      # Uncomment and set in production:
+      # - PHOTOGRAMMETRY_API_KEY=your-secret-key
+      # - CORS_ORIGINS=https://your-app.vercel.app
+      - MAX_CONCURRENT_JOBS=1
+      - MAX_UPLOAD_MB=100
+      - MAX_PHOTOS=100
+      - JOB_RETENTION_HOURS=24
+      - MAX_JOBS_KEEP=20
     restart: unless-stopped
     mem_limit: 8g
     cpus: 4

@@ -9,11 +9,15 @@ import { Text } from '@astryxdesign/core/Text';
 
 export interface ReconstructionJob {
   id: string;
-  status: 'processing' | 'completed' | 'failed';
+  status: 'processing' | 'completed' | 'failed' | 'queued';
   progress: number;
+  stage?: string;
+  stageDescription?: string;
   glbUrl?: string;
   error?: string;
   frameCount?: number;
+  photoCount?: number;
+  preset?: string;
 }
 
 export interface ReconstructionStatusProps {
@@ -22,22 +26,44 @@ export interface ReconstructionStatusProps {
   onDismiss?: () => void;
 }
 
-const PROGRESS_STAGES = [
-  { threshold: 0, label: 'Initializing...' },
-  { threshold: 10, label: 'Extracting features...' },
-  { threshold: 30, label: 'Matching features...' },
-  { threshold: 50, label: 'Building sparse model...' },
-  { threshold: 60, label: 'Undistorting images...' },
-  { threshold: 70, label: 'Dense reconstruction...' },
-  { threshold: 80, label: 'Fusing point cloud...' },
-  { threshold: 85, label: 'Generating mesh...' },
-  { threshold: 90, label: 'Converting to GLB...' },
-  { threshold: 100, label: 'Complete!' },
+const PROGRESS_STAGES: Array<{ threshold: number; label: string }> = [
+  { threshold: 0, label: 'Queued' },
+  { threshold: 5, label: 'Extracting photos' },
+  { threshold: 30, label: 'Extracting features' },
+  { threshold: 50, label: 'Matching features' },
+  { threshold: 62, label: 'Building sparse model' },
+  { threshold: 72, label: 'Undistorting images' },
+  { threshold: 82, label: 'Dense reconstruction' },
+  { threshold: 88, label: 'Fusing point cloud' },
+  { threshold: 95, label: 'Generating mesh' },
+  { threshold: 100, label: 'Converting to GLB' },
 ];
 
-function getStageLabel(progress: number): string {
+const STAGE_LABELS: Record<string, string> = {
+  queued: 'Queued',
+  extracting_photos: 'Extracting photos',
+  feature_extractor: 'Extracting features',
+  feature_extraction_done: 'Features extracted',
+  matcher: 'Matching features',
+  matching_done: 'Features matched',
+  mapper: 'Building sparse model',
+  sparse_done: 'Sparse model built',
+  undistorter: 'Undistorting images',
+  undistortion_done: 'Images undistorted',
+  patch_match_stereo: 'Dense reconstruction',
+  dense_done: 'Dense reconstruction complete',
+  stereo_fusion: 'Fusing point cloud',
+  fusion_done: 'Point cloud generated',
+  poisson_mesher: 'Generating mesh',
+  meshing_done: 'Mesh generated',
+  complete: 'Complete',
+};
+
+function getStageLabel(job: ReconstructionJob): string {
+  if (job.stageDescription) return job.stageDescription;
+  if (job.stage && STAGE_LABELS[job.stage]) return STAGE_LABELS[job.stage];
   for (let i = PROGRESS_STAGES.length - 1; i >= 0; i--) {
-    if (progress >= PROGRESS_STAGES[i].threshold) {
+    if (job.progress >= PROGRESS_STAGES[i].threshold) {
       return PROGRESS_STAGES[i].label;
     }
   }
@@ -56,7 +82,7 @@ export function ReconstructionStatus({
   const { status, progress, glbUrl, error, frameCount } = job;
 
   return (
-    <Card variant="elevated" padding={4} elevation="high">
+    <Card variant="transparent" padding={4} elevation="high">
       <VStack gap={3}>
         <HStack justify="between" align="center">
           <HStack gap={2} align="center">
@@ -83,7 +109,7 @@ export function ReconstructionStatus({
         {status === 'processing' && (
           <VStack gap={2}>
             <ProgressBar
-              label={getStageLabel(progress)}
+              label={getStageLabel(job)}
               value={progress}
               max={100}
               hasValueLabel

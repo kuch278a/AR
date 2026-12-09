@@ -107,14 +107,40 @@ The frontend sends a ZIP file with:
 ## Configuration
 
 Environment variables:
+
 - `PORT`: Server port (default: 3001)
 - `OUTPUT_DIR`: GLB output directory (default: ./outputs)
 - `TEMP_DIR`: Temporary processing directory (default: ./temp)
+- `UPLOAD_DIR`: Uploaded ZIP directory (default: ./uploads)
+- `JOBS_DIR`: Persisted job store directory (default: ./jobs)
 - `BASE_URL`: Public base URL (default: http://localhost:3001)
+- `NODE_ENV`: production | development
+
+### Security
+
+- `PHOTOGRAMMETRY_API_KEY`: Optional API key. When set, `POST /api/process` requires it as an `x-api-key` header or `Authorization: Bearer` token.
+- `CORS_ORIGINS`: Comma-separated list of allowed CORS origins. Empty = allow all (dev only). Set to your frontend domain in production.
+
+### Limits
+
+- `MAX_UPLOAD_MB`: Max photo pack upload size in MB (default: 100)
+- `MAX_PHOTOS`: Max photos per pack (default: 100); minimum 3 is always enforced
+
+### Queue & concurrency
+
+- `MAX_CONCURRENT_JOBS`: Max simultaneous COLMAP jobs (default: 1). Jobs beyond the limit wait in an in-process queue.
+
+### Retention & cleanup
+
+A periodic cleanup removes old jobs and files:
+
+- `JOB_RETENTION_HOURS`: Job records older than this are pruned (default: 24)
+- `MAX_JOBS_KEEP`: Always keep at least this many most recent jobs (default: 20)
+- `TEMP_MAX_AGE_HOURS`: Temp directories older than this are removed (default: 24)
+- `OUTPUT_RETENTION_HOURS`: Orphaned GLB outputs older than this are removed (default: 24)
+- `CLEANUP_INTERVAL_MS`: Cleanup interval in ms (default: 1800000 = 30 min)
 
 ## Processing Pipeline
-
-1. **Extract** photo pack ZIP
 2. **Feature extraction** (COLMAP)
 3. **Feature matching** (COLMAP exhaustive matcher)
 4. **Sparse reconstruction** (Structure-from-Motion)
@@ -156,12 +182,23 @@ pip3 install trimesh[easy] numpy
 
 ## Production Deployment
 
-For production, consider:
-- Queue system (Bull/BullMQ) for job management
+The backend now includes an in-process job queue (max concurrency configured via `MAX_CONCURRENT_JOBS`), file-based job persistence, rate limiting, optional API key authentication, CORS origin restriction, upload limits, and periodic cleanup of old jobs and files.
+
+For production, set:
+- `PHOTOGRAMMETRY_API_KEY` and send it with each submission request
+- `CORS_ORIGINS` to your frontend domain
+- `MAX_CONCURRENT_JOBS=1` (or 2 on larger hosts)
+- `NODE_ENV=production`
+
+Also consider:
 - S3/Cloud storage for outputs
 - Horizontal scaling with worker pools
 - GPU acceleration for dense reconstruction
-- Rate limiting and authentication
+
+### Health check
+
+`GET /api/health` returns `200` only when COLMAP and Python/trimesh are available; otherwise `503`. It also reports job queue depth and concurrency.
+
 
 ## License
 
