@@ -31,7 +31,6 @@ const CORS_ORIGINS = process.env.CORS_ORIGINS
     : ['http://localhost:5173'];
 
 // Limits
-const MAX_UPLOAD_MB = Number(process.env.MAX_UPLOAD_MB || 100);
 const MAX_PHOTOS = Number(process.env.MAX_PHOTOS || 100);
 const MIN_PHOTOS = 3;
 const MAX_CONCURRENT_JOBS = Number(process.env.MAX_CONCURRENT_JOBS || 1);
@@ -487,7 +486,7 @@ async function processPhotogrammetryJob(jobId: string): Promise<void> {
     job.photoCount = framePaths.length;
     await saveJob(job);
 
-    const glbPath = await runColmapReconstruction(
+    await runColmapReconstruction(
       framePaths,
       jobId,
       (stage, description, progress) => {
@@ -753,7 +752,7 @@ app.get('/api/status/:jobId', (req, res) => {
  * GET /api/health
  * Health check including COLMAP and Python availability
  */
-app.get('/api/health', async (req, res) => {
+app.get('/api/health', async (_req, res) => {
   let colmapOk = false;
   let colmapVersion = '';
   try {
