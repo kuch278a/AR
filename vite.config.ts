@@ -6,9 +6,12 @@ import basicSsl from '@vitejs/plugin-basic-ssl';
 export default defineConfig(async ({ mode }) => {
   const plugins: any[] = [react()];
   if (mode !== 'production') {
-    const pluginPath = './server/lanSharePlugin' + '';
-    const { lanSharePlugin } = await import(pluginPath);
-    plugins.push(lanSharePlugin());
+    try {
+      const mod = await import(new URL('./server/lanSharePlugin.ts', import.meta.url).href);
+      plugins.push(mod.lanSharePlugin());
+    } catch {
+      // lanSharePlugin unavailable in this environment (production/test)
+    }
   }
   if (mode === 'https') {
     plugins.push(basicSsl());

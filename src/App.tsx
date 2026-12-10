@@ -94,6 +94,8 @@ export default function App() {
   const [isPhotoSessionActive, setIsPhotoSessionActive] = useState(false);
   const [photoFrameCount, setPhotoFrameCount] = useState(0);
   const frames = photoSession?.getFrames() ?? [];
+  const autoCaptureTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const AUTO_CAPTURE_TARGET = 15;
   const photogrammetryApi = (import.meta.env.VITE_PHOTOGRAMMETRY_API as string | undefined) ?? '';
   const defaultWebhookUrl = photogrammetryApi ? `${photogrammetryApi.replace(/\/+$/, '')}/api/process` : '';
   const webhookUrl = defaultWebhookUrl;
@@ -246,6 +248,10 @@ export default function App() {
 
     return () => {
       cancelled = true;
+      if (autoCaptureTimerRef.current) {
+        clearInterval(autoCaptureTimerRef.current);
+        autoCaptureTimerRef.current = null;
+      }
       client.dispose();
       cameraFeed.stop();
       scene.dispose();
@@ -483,6 +489,54 @@ export default function App() {
     }
   }, [photoSession]);
 
+  const handleCancelAutoCapture = useCallback(() => {
+    if (autoCaptureTimerRef.current) {
+      clearInterval(autoCaptureTimerRef.current);
+      autoCaptureTimerRef.current = null;
+    }
+    setIsPhotoSessionActive(false);
+    photoSession?.stop();
+  }, [photoSession]);
+
+  const handleAutoCaptureSequence = useCallback(async () => {
+    if (!cameraRef.current) return;
+    setErrorMessage(null);
+
+    if (autoCaptureTimerRef.current) {
+      handleCancelAutoCapture();
+      return;
+    }
+
+    if (!isCameraActive) {
+      await startLiveCamera(facingMode);
+      if (!isCameraActive) return;
+    }
+
+    photoSession?.reset();
+    setPhotoFrameCount(0);
+
+    const session = new MultiPhotoCaptureSession({ mode: 'auto' });
+    session.start();
+    setPhotoSession(session);
+    setIsPhotoSessionActive(true);
+
+    let captured = 0;
+    const id = setInterval(() => {
+      const video = cameraRef.current?.getVideoElement();
+      if (video) {
+        session.captureFrame(video);
+        captured++;
+        setPhotoFrameCount(captured);
+      }
+      if (captured >= AUTO_CAPTURE_TARGET) {
+        clearInterval(id);
+        autoCaptureTimerRef.current = null;
+        setIsPhotoSessionActive(false);
+      }
+    }, 1000);
+    autoCaptureTimerRef.current = id;
+  }, [isCameraActive, facingMode, startLiveCamera, handleCancelAutoCapture]);
+
   const handleExportPhotoPack = useCallback(() => {
     if (!photoSession) return;
     const blob = photoSession.exportPhotoPack();
@@ -638,6 +692,8 @@ export default function App() {
                 capabilities={capabilities}
                 onCaptureSnapshot={handleCaptureSnapshot}
                 onToggleXr={() => void handleToggleXr()}
+                isAutoCapturing={isPhotoSessionActive}
+                onAutoCapture={handleAutoCaptureSequence}
               />
             </LayoutFooter>
           }

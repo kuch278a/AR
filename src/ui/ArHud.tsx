@@ -31,6 +31,8 @@ export interface ArHudProps {
   onOpenControls: () => void;
   onOpenShare?: () => void;
   isSharedViewer?: boolean;
+  isAutoCapturing: boolean;
+  onAutoCapture: () => void;
 }
 
 function useBlockXrSelect(ref: React.RefObject<HTMLElement | null>) {
@@ -196,6 +198,8 @@ export function ArHudFooter({
   capabilities,
   onCaptureSnapshot,
   onToggleXr,
+  isAutoCapturing,
+  onAutoCapture,
 }: Pick<
   ArHudProps,
   | 'sourceMode'
@@ -206,6 +210,8 @@ export function ArHudFooter({
   | 'capabilities'
   | 'onCaptureSnapshot'
   | 'onToggleXr'
+  | 'isAutoCapturing'
+  | 'onAutoCapture'
 >) {
   const footerRef = useRef<HTMLDivElement | null>(null);
   useBlockXrSelect(footerRef);
@@ -225,13 +231,31 @@ export function ArHudFooter({
       <Card variant="muted" padding={3} elevation="med">
         <HStack gap={3} align="center" wrap="wrap" justify="center">
           {sourceMode === 'camera' && !isXrActive && (
-            <Button
-              label={isLiveStreaming ? 'Freeze 3D Snapshot' : 'Capture Frame'}
-              variant="secondary"
-              size="md"
-              isDisabled={!modelReady}
-              onClick={onCaptureSnapshot}
-            />
+            <>
+              <Button
+                label={isLiveStreaming ? 'Freeze 3D Snapshot' : 'Capture Frame'}
+                variant="secondary"
+                size="md"
+                isDisabled={!modelReady || isAutoCapturing}
+                onClick={onCaptureSnapshot}
+              />
+              {isAutoCapturing ? (
+                <Button
+                  label="Cancel"
+                  variant="destructive"
+                  size="md"
+                  onClick={onAutoCapture}
+                />
+              ) : (
+                <Button
+                  label="Capture 15 Photos"
+                  variant="primary"
+                  size="md"
+                  isDisabled={!modelReady}
+                  onClick={onAutoCapture}
+                />
+              )}
+            </>
           )}
 
           <Button

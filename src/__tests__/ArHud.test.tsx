@@ -77,6 +77,8 @@ describe('ArHud', () => {
           capabilities={{ ...baseCaps, supportsImmersiveAr: true }}
           onCaptureSnapshot={onCaptureSnapshot}
           onToggleXr={onToggleXr}
+          isAutoCapturing={false}
+          onAutoCapture={vi.fn()}
         />
       </Theme>
     );
@@ -102,6 +104,8 @@ describe('ArHud', () => {
           capabilities={baseCaps}
           onCaptureSnapshot={vi.fn()}
           onToggleXr={vi.fn()}
+          isAutoCapturing={false}
+          onAutoCapture={vi.fn()}
         />
       </Theme>
     );
