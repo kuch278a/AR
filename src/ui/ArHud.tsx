@@ -33,6 +33,10 @@ export interface ArHudProps {
   isSharedViewer?: boolean;
   isAutoCapturing: boolean;
   onAutoCapture: () => void;
+  photoFrameCount: number;
+  webhookUrl: string;
+  isWebhookSubmitting: boolean;
+  onSubmitToWebhook: () => void;
 }
 
 function useBlockXrSelect(ref: React.RefObject<HTMLElement | null>) {
@@ -200,6 +204,10 @@ export function ArHudFooter({
   onToggleXr,
   isAutoCapturing,
   onAutoCapture,
+  photoFrameCount,
+  webhookUrl,
+  isWebhookSubmitting,
+  onSubmitToWebhook,
 }: Pick<
   ArHudProps,
   | 'sourceMode'
@@ -212,6 +220,10 @@ export function ArHudFooter({
   | 'onToggleXr'
   | 'isAutoCapturing'
   | 'onAutoCapture'
+  | 'photoFrameCount'
+  | 'webhookUrl'
+  | 'isWebhookSubmitting'
+  | 'onSubmitToWebhook'
 >) {
   const footerRef = useRef<HTMLDivElement | null>(null);
   useBlockXrSelect(footerRef);
@@ -275,6 +287,16 @@ export function ArHudFooter({
             <Text type="supporting" color="secondary" size="sm">
               Virtual plane active (WebXR immersive-ar available on Android Chrome)
             </Text>
+          )}
+
+          {photoFrameCount > 0 && webhookUrl && (
+            <Button
+              label={isWebhookSubmitting ? 'Submitting...' : 'Submit to Webhook'}
+              variant="primary"
+              size="md"
+              isDisabled={isWebhookSubmitting}
+              onClick={onSubmitToWebhook}
+            />
           )}
         </HStack>
       </Card>

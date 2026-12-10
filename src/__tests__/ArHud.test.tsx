@@ -79,6 +79,10 @@ describe('ArHud', () => {
           onToggleXr={onToggleXr}
           isAutoCapturing={false}
           onAutoCapture={vi.fn()}
+          photoFrameCount={0}
+          webhookUrl=""
+          isWebhookSubmitting={false}
+          onSubmitToWebhook={vi.fn()}
         />
       </Theme>
     );
@@ -106,6 +110,10 @@ describe('ArHud', () => {
           onToggleXr={vi.fn()}
           isAutoCapturing={false}
           onAutoCapture={vi.fn()}
+          photoFrameCount={0}
+          webhookUrl=""
+          isWebhookSubmitting={false}
+          onSubmitToWebhook={vi.fn()}
         />
       </Theme>
     );

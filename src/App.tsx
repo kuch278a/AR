@@ -694,6 +694,10 @@ export default function App() {
                 onToggleXr={() => void handleToggleXr()}
                 isAutoCapturing={isPhotoSessionActive}
                 onAutoCapture={handleAutoCaptureSequence}
+                photoFrameCount={photoFrameCount}
+                webhookUrl={effectiveWebhookUrl}
+                isWebhookSubmitting={isWebhookSubmitting}
+                onSubmitToWebhook={handleSubmitToWebhook}
               />
             </LayoutFooter>
           }
