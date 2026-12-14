@@ -156,6 +156,9 @@ app.use(
 );
 app.use(express.json());
 
+// Serve reconstructed GLB files
+app.use('/outputs', express.static(OUTPUT_DIR));
+
 const globalLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 100,

@@ -122,7 +122,7 @@ export function ControlPanel({
       onOpenChange={onOpenChange}
       label="Scene & Depth Inspector"
       side="end"
-      width={340}
+      width={560}
       hasScrim={true}
     >
       <VStack
