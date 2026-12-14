@@ -16,79 +16,68 @@ const baseCaps = {
 };
 
 describe('ArHud', () => {
-  it('shows model download progress before ready and WebGPU status once ready', () => {
-    const { rerender } = render(
+  it('shows photo count, camera status, and Upload Photos / Share buttons in header', async () => {
+    const user = userEvent.setup();
+    const onUploadPhotosClick = vi.fn();
+    const onOpenShare = vi.fn();
+
+    render(
       <Theme theme={themes[defaultThemeSlug]} mode="dark">
         <ArHudHeader
-          sourceMode="sample"
-          onSelectSourceMode={vi.fn()}
-          backend={null}
-          modelReady={false}
-          modelProgress={42}
-          modelStatusText="Downloading depth model"
-          inferenceMs={null}
+          isCameraActive={true}
           isXrActive={false}
-          capabilities={baseCaps}
+          hasAsset={true}
           errorMessage={null}
           onDismissError={vi.fn()}
           onOpenControls={vi.fn()}
+          onOpenShare={onOpenShare}
+          onUploadPhotosClick={onUploadPhotosClick}
+          isSharedViewer={false}
+          isAutoCapturing={false}
+          photoFrameCount={12}
         />
       </Theme>
     );
 
-    expect(screen.getByRole('progressbar')).toBeInTheDocument();
+    expect(screen.getByText(/Camera Ready · 12 photos/)).toBeInTheDocument();
 
-    rerender(
-      <Theme theme={themes[defaultThemeSlug]} mode="dark">
-        <ArHudHeader
-          sourceMode="sample"
-          onSelectSourceMode={vi.fn()}
-          backend="webgpu"
-          modelReady={true}
-          modelProgress={100}
-          modelStatusText="Depth model ready"
-          inferenceMs={37}
-          isXrActive={false}
-          capabilities={baseCaps}
-          errorMessage={null}
-          onDismissError={vi.fn()}
-          onOpenControls={vi.fn()}
-        />
-      </Theme>
-    );
+    await user.click(screen.getByRole('button', { name: 'Upload Photos' }));
+    expect(onUploadPhotosClick).toHaveBeenCalledTimes(1);
 
-    expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
-    expect(screen.getByText(/WebGPU Ready · 37 ms/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Share' }));
+    expect(onOpenShare).toHaveBeenCalledTimes(1);
   });
 
-  it('enables Enter WebXR AR when immersive-ar is supported and wires snapshot capture', async () => {
+  it('wires Capture 15 Photos, Build 3D (.glb), and Enter WebXR AR in footer', async () => {
     const user = userEvent.setup();
-    const onCaptureSnapshot = vi.fn();
+    const onAutoCapture = vi.fn();
+    const onSubmitToWebhook = vi.fn();
     const onToggleXr = vi.fn();
 
     render(
       <Theme theme={themes[defaultThemeSlug]} mode="dark">
         <ArHudFooter
-          sourceMode="camera"
-          isLiveStreaming={true}
           isXrActive={false}
           hasAsset={true}
-          modelReady={true}
           capabilities={{ ...baseCaps, supportsImmersiveAr: true }}
-          onCaptureSnapshot={onCaptureSnapshot}
           onToggleXr={onToggleXr}
+          onUploadPhotosClick={vi.fn()}
+          isSharedViewer={false}
           isAutoCapturing={false}
-          onAutoCapture={vi.fn()}
-          photoFrameCount={0}
-          webhookUrl=""
+          onAutoCapture={onAutoCapture}
+          photoFrameCount={5}
+          webhookUrl="http://localhost:3001"
           isWebhookSubmitting={false}
-          onSubmitToWebhook={vi.fn()}
+          onSubmitToWebhook={onSubmitToWebhook}
         />
       </Theme>
     );
 
-    await user.click(screen.getByRole('button', { name: 'Freeze 3D Snapshot' }));
-    expect(onCaptureSnapshot).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Capture 15 Photos' }));
+    expect(onAutoCapture).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole('button', { name: 'Build 3D (.glb)' }));
+    expect(onSubmitToWebhook).toHaveBeenCalledTimes(1);
 
     const xrButton = screen.getByRole('button', { name: 'Enter WebXR AR' });
     expect(xrButton).not.toHaveAttribute('aria-disabled', 'true');
@@ -100,14 +89,12 @@ describe('ArHud', () => {
     render(
       <Theme theme={themes[defaultThemeSlug]} mode="dark">
         <ArHudFooter
-          sourceMode="sample"
-          isLiveStreaming={false}
           isXrActive={false}
-          hasAsset={true}
-          modelReady={true}
+          hasAsset={false}
           capabilities={baseCaps}
-          onCaptureSnapshot={vi.fn()}
           onToggleXr={vi.fn()}
+          onUploadPhotosClick={vi.fn()}
+          isSharedViewer={false}
           isAutoCapturing={false}
           onAutoCapture={vi.fn()}
           photoFrameCount={0}

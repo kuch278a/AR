@@ -69,4 +69,23 @@ describe('MultiPhotoCaptureSession', () => {
     session.reset();
     expect(session.getFrameCount()).toBe(0);
   });
+
+  it('adds uploaded JPEG image files into the photo pack', async () => {
+    const onFrameCaptured = vi.fn();
+    const session = new MultiPhotoCaptureSession({ mode: 'manual', onFrameCaptured });
+    const file1 = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'angle1.jpg', {
+      type: 'image/jpeg',
+    });
+    const file2 = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], 'angle2.jpg', {
+      type: 'image/jpeg',
+    });
+
+    const added = await session.addImageFiles([file1, file2]);
+    expect(added).toBe(2);
+    expect(session.getFrameCount()).toBe(2);
+    expect(onFrameCaptured).toHaveBeenCalledWith(2);
+
+    const pack = session.exportPhotoPack();
+    expect(pack.size).toBeGreaterThan(0);
+  });
 });
