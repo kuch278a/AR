@@ -120,16 +120,23 @@ export function ControlPanel({
     <Drawer
       isOpen={isOpen}
       onOpenChange={onOpenChange}
-      label="Multi-Photo Scan & AR Inspector"
+      label="Scene & Depth Inspector"
       side="end"
       width={360}
-      hasScrim={false}
+      hasScrim={true}
     >
       <VStack
         ref={panelRef}
         gap={4}
         className="ar-interactive-surface"
+        style={{ maxHeight: '85vh', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}
       >
+        <HStack justify="between" align="center" width="100%">
+          <Heading level={3} weight="semibold">
+            Scene & Depth Inspector
+          </Heading>
+          <Button label="×" variant="ghost" size="sm" onClick={() => onOpenChange(false)} />
+        </HStack>
         <Section padding={0} variant="transparent">
           <VStack gap={3}>
             <Heading level={3} weight="semibold">
