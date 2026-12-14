@@ -62,6 +62,14 @@ export interface ControlPanelProps {
   isWebhookSubmitting: boolean;
   preset: 'fast' | 'balanced' | 'high';
   onPresetChange: (preset: 'fast' | 'balanced' | 'high') => void;
+  reconstructionMode: 'sparse' | 'full';
+  onReconstructionModeChange: (mode: 'sparse' | 'full') => void;
+  featureType: 'sift' | 'akaze' | 'both';
+  onFeatureTypeChange: (type: 'sift' | 'akaze' | 'both') => void;
+  guidedMatching: boolean;
+  onGuidedMatchingChange: (enabled: boolean) => void;
+  texturing: boolean;
+  onTexturingChange: (enabled: boolean) => void;
 }
 
 function toSingleNumber(value: number | [number, number]): number {
@@ -111,6 +119,14 @@ export function ControlPanel({
   isWebhookSubmitting,
   preset,
   onPresetChange,
+  reconstructionMode,
+  onReconstructionModeChange,
+  featureType,
+  onFeatureTypeChange,
+  guidedMatching,
+  onGuidedMatchingChange,
+  texturing,
+  onTexturingChange,
 }: ControlPanelProps) {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const [isAdvancedOverride, setIsAdvancedOverride] = useState(false);
@@ -312,6 +328,75 @@ export function ControlPanel({
                     : 'Balanced speed and detail.'}
               </Text>
             </VStack>
+
+            <VStack gap={1}>
+              <Text type="label" size="sm">
+                Reconstruction mode
+              </Text>
+              <SegmentedControl
+                label="Reconstruction mode"
+                value={reconstructionMode}
+                onChange={(val) => onReconstructionModeChange(val as 'sparse' | 'full')}
+                size="sm"
+                layout="fill"
+                isDisabled={isPhotoSessionActive}
+              >
+                <SegmentedControlItem value="full" label="Full (mesh)" />
+                <SegmentedControlItem value="sparse" label="Sparse (preview only)" />
+              </SegmentedControl>
+              <Text type="supporting" color="secondary" size="sm">
+                {reconstructionMode === 'sparse'
+                  ? 'Stops after sparse reconstruction — faster preview, no dense mesh.'
+                  : 'Runs full dense reconstruction pipeline — complete textured mesh.'}
+              </Text>
+            </VStack>
+
+            <VStack gap={1}>
+              <Text type="label" size="sm">
+                Feature type
+              </Text>
+              <SegmentedControl
+                label="Feature type"
+                value={featureType}
+                onChange={(val) => onFeatureTypeChange(val as 'sift' | 'akaze' | 'both')}
+                size="sm"
+                layout="fill"
+                isDisabled={isPhotoSessionActive}
+              >
+                <SegmentedControlItem value="sift" label="SIFT" />
+                <SegmentedControlItem value="akaze" label="AKAZE" />
+                <SegmentedControlItem value="both" label="SIFT + AKAZE" />
+              </SegmentedControl>
+              <Text type="supporting" color="secondary" size="sm">
+                {featureType === 'sift'
+                  ? 'Scale-Invariant Feature Transform — general purpose.'
+                  : featureType === 'akaze'
+                    ? 'Better on textureless surfaces (skin, white objects).'
+                    : 'Both feature types — most robust, slowest.'}
+              </Text>
+            </VStack>
+
+            <Switch
+              label="Guided matching"
+              description="Geometry-aware matching for repetitive structures (fences, brick, tile)"
+              value={guidedMatching}
+              onChange={(checked) => onGuidedMatchingChange(checked)}
+              size="sm"
+              labelSpacing="spread"
+              width="100%"
+              isDisabled={isPhotoSessionActive}
+            />
+
+            <Switch
+              label="Texture reconstruction"
+              description="Adds color textures to the final mesh (like Meshroom Texturing node)"
+              value={texturing}
+              onChange={(checked) => onTexturingChange(checked)}
+              size="sm"
+              labelSpacing="spread"
+              width="100%"
+              isDisabled={isPhotoSessionActive || reconstructionMode === 'sparse'}
+            />
 
             <HStack gap={2} wrap="wrap">
               {!isPhotoSessionActive ? (

@@ -10,12 +10,24 @@ export interface JobStatus {
   frameCount?: number;
   photoCount?: number;
   preset?: string;
+  mode?: 'sparse' | 'full';
+  featureType?: 'sift' | 'akaze' | 'both';
+  guidedMatching?: boolean;
+  texturing?: boolean;
 }
 
 export interface SubmitResponse {
   jobId: string;
   statusUrl: string;
   queuePosition?: number;
+}
+
+export interface PhotogrammetrySubmitOptions {
+  preset?: string;
+  mode?: 'sparse' | 'full';
+  featureType?: 'sift' | 'akaze' | 'both';
+  guidedMatching?: boolean;
+  texturing?: boolean;
 }
 
 export class PhotogrammetryClient {
@@ -33,12 +45,24 @@ export class PhotogrammetryClient {
    */
   async submitPhotoPack(
     photoPack: Blob,
-    options?: { preset?: string }
+    options?: PhotogrammetrySubmitOptions
   ): Promise<SubmitResponse> {
     const formData = new FormData();
     formData.append('photoPack', photoPack, 'capture.zip');
     if (options?.preset) {
       formData.append('preset', options.preset);
+    }
+    if (options?.mode) {
+      formData.append('mode', options.mode);
+    }
+    if (options?.featureType) {
+      formData.append('featureType', options.featureType);
+    }
+    if (options?.guidedMatching !== undefined) {
+      formData.append('guidedMatching', String(options.guidedMatching));
+    }
+    if (options?.texturing !== undefined) {
+      formData.append('texturing', String(options.texturing));
     }
 
     const response = await fetch(`${this.baseUrl}/api/process`, {

@@ -18,6 +18,10 @@ export interface ReconstructionJob {
   frameCount?: number;
   photoCount?: number;
   preset?: string;
+  mode?: 'sparse' | 'full';
+  featureType?: 'sift' | 'akaze' | 'both';
+  guidedMatching?: boolean;
+  texturing?: boolean;
 }
 
 export interface ReconstructionStatusProps {
@@ -34,8 +38,10 @@ const PROGRESS_STAGES: Array<{ threshold: number; label: string }> = [
   { threshold: 62, label: 'Building sparse model' },
   { threshold: 72, label: 'Undistorting images' },
   { threshold: 82, label: 'Dense reconstruction' },
+  { threshold: 85, label: 'Filtering depth maps' },
   { threshold: 88, label: 'Fusing point cloud' },
   { threshold: 95, label: 'Generating mesh' },
+  { threshold: 98, label: 'Applying textures' },
   { threshold: 100, label: 'Converting to GLB' },
 ];
 
@@ -56,6 +62,8 @@ const STAGE_LABELS: Record<string, string> = {
   fusion_done: 'Point cloud generated',
   poisson_mesher: 'Generating mesh',
   meshing_done: 'Mesh generated',
+  texture_reconstruction: 'Applying textures',
+  texturing_done: 'Textures applied',
   complete: 'Complete',
 };
 

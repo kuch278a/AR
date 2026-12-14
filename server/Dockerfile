@@ -17,17 +17,18 @@ WORKDIR /app
 # Copy package files
 COPY package*.json ./
 
-# Install Node dependencies
-RUN npm ci --only=production
+# Install dependencies (including TypeScript compiler for build)
+RUN npm ci
 
-# Copy application code
+# Copy application code and compile TypeScript
 COPY . .
+RUN npm run build && npm prune --omit=dev
 
 # Create required directories
-RUN mkdir -p uploads outputs temp
+RUN mkdir -p uploads outputs temp jobs
 
 # Expose port
 EXPOSE 3001
 
-# Start the server
-CMD ["node", "photogrammetryServer.js"]
+# Start the compiled server
+CMD ["node", "dist/photogrammetryServer.js"]

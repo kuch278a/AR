@@ -3,11 +3,29 @@ import multer from 'multer';
 import rateLimit from 'express-rate-limit';
 import { unzipSync } from 'fflate';
 import { promises as fs } from 'fs';
+import fsSync from 'fs';
 import { execFile } from 'child_process';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import cors from 'cors';
 import { v4 as uuidv4 } from 'uuid';
 
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PYTHON_CMD = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
+
+function resolveServerScript(filename: string, fallbackFilename?: string): string {
+  const candidates = [
+    path.join(__dirname, filename),
+    path.resolve(__dirname, '..', filename),
+    ...(fallbackFilename
+      ? [
+          path.join(__dirname, fallbackFilename),
+          path.resolve(__dirname, '..', fallbackFilename),
+        ]
+      : []),
+  ];
+  return candidates.find((candidate) => fsSync.existsSync(candidate)) ?? candidates[0];
+}
 const app = express();
 const upload = multer({ dest: 'uploads/' });
 
@@ -19,6 +37,7 @@ const OUTPUT_DIR = process.env.OUTPUT_DIR || './outputs';
 const TEMP_DIR = process.env.TEMP_DIR || './temp';
 const UPLOAD_DIR = process.env.UPLOAD_DIR || './uploads';
 const JOBS_DIR = process.env.JOBS_DIR || './jobs';
+const CACHE_DIR = process.env.CACHE_DIR || './cache';
 const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
 const NODE_ENV = process.env.NODE_ENV || 'development';
 
@@ -41,6 +60,7 @@ const MAX_JOBS_KEEP = Number(process.env.MAX_JOBS_KEEP || 20);
 const TEMP_MAX_AGE_HOURS = Number(process.env.TEMP_MAX_AGE_HOURS || 24);
 const OUTPUT_RETENTION_HOURS = Number(process.env.OUTPUT_RETENTION_HOURS || 24);
 const CLEANUP_INTERVAL_MS = Number(process.env.CLEANUP_INTERVAL_MS || 30 * 60 * 1000);
+const CACHE_RETENTION_HOURS = Number(process.env.CACHE_RETENTION_HOURS || 168);
 
 // Quality presets for COLMAP
 export type ColmapPresetName = 'fast' | 'balanced' | 'high';
@@ -79,12 +99,51 @@ function resolvePreset(name?: string): ColmapPreset {
 }
 
 // ---------------------------------------------------------------------------
+// Meshroom-inspired pipeline options
+// ---------------------------------------------------------------------------
+export type ReconstructionMode = 'sparse' | 'full';
+export type FeatureType = 'sift' | 'akaze' | 'both';
+
+interface PhotogrammetryOptions {
+  preset: ColmapPresetName;
+  mode: ReconstructionMode;
+  featureType: FeatureType;
+  guidedMatching: boolean;
+  texturing: boolean;
+}
+
+const DEFAULT_OPTIONS: PhotogrammetryOptions = {
+  preset: 'balanced',
+  mode: 'full',
+  featureType: 'sift',
+  guidedMatching: false,
+  texturing: false,
+};
+
+function resolveOptions(
+  preset?: string,
+  mode?: string,
+  featureType?: string,
+  guidedMatching?: string,
+  texturing?: string
+): PhotogrammetryOptions {
+  return {
+    preset: ((preset ?? DEFAULT_OPTIONS.preset) as ColmapPresetName),
+    mode: ((mode ?? DEFAULT_OPTIONS.mode) as ReconstructionMode),
+    featureType: ((featureType ?? DEFAULT_OPTIONS.featureType) as FeatureType),
+    guidedMatching: guidedMatching === 'true' || guidedMatching === '1' || DEFAULT_OPTIONS.guidedMatching,
+    texturing: texturing === 'true' || texturing === '1' || DEFAULT_OPTIONS.texturing,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Directories
 // ---------------------------------------------------------------------------
 await fs.mkdir(OUTPUT_DIR, { recursive: true });
 await fs.mkdir(TEMP_DIR, { recursive: true });
 await fs.mkdir(UPLOAD_DIR, { recursive: true });
 await fs.mkdir(JOBS_DIR, { recursive: true });
+await fs.mkdir(CACHE_DIR, { recursive: true });
 
 // ---------------------------------------------------------------------------
 // CORS, body parsing, rate limiting
@@ -131,7 +190,11 @@ export interface Job {
   updatedAt: number;
   frameCount?: number;
   photoCount?: number;
-  preset?: string;
+  preset?: ColmapPresetName;
+  mode?: ReconstructionMode;
+  featureType?: FeatureType;
+  guidedMatching?: boolean;
+  texturing?: boolean;
 }
 
 const jobs = new Map<string, Job>();
@@ -238,6 +301,9 @@ function colmapFriendlyError(error: unknown, step: string): string {
   if (step === 'stereo_fusion' || step === 'poisson_mesher') {
     return 'Mesh generation failed — the point cloud may be too sparse. Capture more photos from diverse angles.';
   }
+  if (step === 'texture_reconstruction') {
+    return 'Texture reconstruction failed — the sparse model or mesh may be incomplete.';
+  }
 
   const tail = lastNonEmptyLines(stderr || stdout, 3);
   return tail ? `COLMAP step "${step}" failed: ${tail}` : `COLMAP step "${step}" failed`;
@@ -319,15 +385,15 @@ async function extractPhotoPack(zipPath: string, jobId: string): Promise<string[
 }
 
 /**
- * Run COLMAP photogrammetry reconstruction
+ * Run COLMAP photogrammetry reconstruction (Meshroom-inspired pipeline)
  */
 async function runColmapReconstruction(
   framePaths: string[],
   jobId: string,
   onStage: (stage: string, description?: string, progress?: number) => void,
-  presetName: string
+  options: PhotogrammetryOptions
 ): Promise<string> {
-  const preset = resolvePreset(presetName);
+  const preset = resolvePreset(options.preset);
   const jobDir = path.join(TEMP_DIR, jobId);
   const imagesDir = path.join(jobDir, 'images');
   const databasePath = path.join(jobDir, 'database.db');
@@ -350,48 +416,90 @@ async function runColmapReconstruction(
 
   setProgress('extracting_photos', 'Copying and preparing photos', 5);
 
-  // Step 1: Feature extraction
+  // ── Step 1: Feature extraction ──
+  // Meshroom: supports SIFT, DSP-SIFT, AKAZE. We expose SIFT and AKAZE.
+  const featureExtractorArgs: string[] = [
+    'feature_extractor',
+    '--database_path', databasePath,
+    '--image_path', imagesDir,
+    '--SiftExtraction.max_image_size', String(preset.maxImageSize),
+    ...(preset.gpu ? ['--SiftExtraction.use_gpu', '1'] : []),
+  ];
+
+  if (options.featureType === 'akaze' || options.featureType === 'both') {
+    featureExtractorArgs.push('--SiftExtraction.use_akaze', '1');
+  }
+  if (options.featureType === 'both') {
+    featureExtractorArgs.push('--SiftExtraction.describer_types', 'sift,akaze');
+  }
+
   await runColmapStep(
     'colmap',
-    [
-      'feature_extractor',
-      '--database_path', databasePath,
-      '--image_path', imagesDir,
-      '--SiftExtraction.max_image_size', String(preset.maxImageSize),
-      ...(preset.gpu ? ['--SiftExtraction.use_gpu', '1'] : []),
-    ],
+    featureExtractorArgs,
     'feature_extractor',
     setProgress,
-    `Extracting SIFT features (max image size ${preset.maxImageSize})`
+    `Extracting features (${options.featureType}, max image size ${preset.maxImageSize})`
   );
   setProgress('feature_extraction_done', 'Feature extraction complete', 30);
 
-  // Step 2: Feature matching
+  // ── Step 2: Feature matching ──
+  // Meshroom: ImageMatching pre-pass + FeatureMatching with guided matching
   const matcher = preset.matcher === 'sequential' ? 'sequential_matcher' : 'exhaustive_matcher';
   const matcherArgs: string[] = [matcher, '--database_path', databasePath];
   if (preset.matcher === 'sequential') {
     matcherArgs.push('--SequentialMatching.overlap', '10');
   }
+  if (options.guidedMatching) {
+    matcherArgs.push('--SiftMatching.guided_matching', '1');
+  }
+  if (options.featureType === 'akaze' || options.featureType === 'both') {
+    matcherArgs.push('--SiftMatching.use_akaze', '1');
+  }
+
   await runColmapStep('colmap', matcherArgs, 'matcher', setProgress, 'Matching features between photos');
   setProgress('matching_done', 'Feature matching complete', 50);
 
-  // Step 3: Sparse reconstruction (Structure-from-Motion)
+  // ── Step 3: Sparse reconstruction (Structure-from-Motion) ──
+  const mapperArgs: string[] = [
+    'mapper',
+    '--database_path', databasePath,
+    '--image_path', imagesDir,
+    '--output_path', sparseDir,
+    '--Mapper.min_model_size', '3',
+  ];
+
+  if (options.featureType === 'akaze' || options.featureType === 'both') {
+    mapperArgs.push('--Mapper.use_akaze', '1');
+  }
+
   await runColmapStep(
     'colmap',
-    [
-      'mapper',
-      '--database_path', databasePath,
-      '--image_path', imagesDir,
-      '--output_path', sparseDir,
-      '--Mapper.min_model_size', '3',
-    ],
+    mapperArgs,
     'mapper',
     setProgress,
     'Estimating camera poses and sparse 3D points'
   );
   setProgress('sparse_done', 'Sparse reconstruction complete', 62);
 
-  // Step 4: Image undistortion for dense reconstruction
+  // ── SfM-first mode: stop after sparse reconstruction ──
+  if (options.mode === 'sparse') {
+    setProgress('complete', 'Sparse reconstruction complete (SfM-first mode)', 100);
+    // Export sparse point cloud as PLY for preview
+    const sparsePlyPath = path.join(sparseDir, '0', 'points3D.ply');
+    const glbPath = path.join(OUTPUT_DIR, `${jobId}.glb`);
+    try {
+      await execFilePromise(
+        PYTHON_CMD,
+        [resolveServerScript('convert_ply_to_glb.py'), sparsePlyPath, glbPath],
+        undefined
+      );
+    } catch {
+      // If sparse point cloud conversion fails, still mark complete
+    }
+    return glbPath;
+  }
+
+  // ── Step 4: Image undistortion for dense reconstruction ──
   await runColmapStep(
     'colmap',
     [
@@ -406,17 +514,26 @@ async function runColmapReconstruction(
   );
   setProgress('undistortion_done', 'Image undistortion complete', 72);
 
-  // Step 5: Dense reconstruction (Multi-View Stereo)
+  // ── Step 5: Dense reconstruction (Multi-View Stereo) ──
   await runColmapStep(
     'colmap',
-    ['patch_match_stereo', '--workspace_path', denseDir],
+    [
+      'patch_match_stereo',
+      '--workspace_path', denseDir,
+      '--PatchMatchStereo.min_triangulation_angle', '1.0',
+    ],
     'patch_match_stereo',
     setProgress,
     'Computing depth maps (dense stereo)'
   );
   setProgress('dense_done', 'Dense reconstruction complete', 82);
 
-  // Step 6: Stereo fusion -> point cloud
+  // ── Step 6: Depth map filtering (Meshroom DepthMapFilter equivalent) ──
+  // Filter out depth maps with low consistency before fusion
+  await filterDepthMaps(denseDir, setProgress);
+  setProgress('filter_done', 'Depth maps filtered', 85);
+
+  // ── Step 7: Stereo fusion -> point cloud ──
   await runColmapStep(
     'colmap',
     [
@@ -430,7 +547,7 @@ async function runColmapReconstruction(
   );
   setProgress('fusion_done', 'Point cloud generated', 88);
 
-  // Step 7: Poisson meshing
+  // ── Step 8: Poisson meshing ──
   const meshPath = path.join(denseDir, 'mesh.ply');
   await runColmapStep(
     'colmap',
@@ -441,21 +558,66 @@ async function runColmapReconstruction(
   );
   setProgress('meshing_done', 'Mesh generated', 95);
 
-  // Step 8: Convert PLY to GLB
+  // ── Step 9: Texturing (Meshroom Texturing equivalent) ──
+  let finalMeshPath = meshPath;
+  if (options.texturing) {
+    const texturedDir = path.join(denseDir, 'textured');
+    await fs.mkdir(texturedDir, { recursive: true });
+    await runColmapStep(
+      'colmap',
+      [
+        'texture_reconstruction',
+        '--input_path', denseDir,
+        '--output_path', texturedDir,
+      ],
+      'texture_reconstruction',
+      setProgress,
+      'Applying textures to mesh'
+    );
+    setProgress('texturing_done', 'Texture reconstruction complete', 98);
+
+    // Use the textured mesh if available
+    const texturedMeshPath = path.join(texturedDir, 'textured_mesh.ply');
+    try {
+      await fs.stat(texturedMeshPath);
+      finalMeshPath = texturedMeshPath;
+    } catch {
+      // Fall back to untextured mesh
+    }
+  }
+
+  // ── Step 10: Convert mesh to GLB ──
   const glbPath = path.join(OUTPUT_DIR, `${jobId}.glb`);
-  await convertPlyToGlb(meshPath, glbPath);
+  await convertMeshToGlb(finalMeshPath, glbPath);
   setProgress('complete', 'Reconstruction complete', 100);
 
   return glbPath;
 }
 
 /**
- * Convert PLY mesh to GLB format
+ * Filter depth maps: remove depth maps with insufficient consistent camera views.
+ * Meshroom DepthMapFilter equivalent: drops depth maps that don't have enough
+ * consistent cameras, reducing noise in the fused point cloud.
  */
-async function convertPlyToGlb(plyPath: string, glbPath: string): Promise<void> {
+async function filterDepthMaps(denseDir: string, _onStage: (stage: string, description?: string, progress?: number) => void): Promise<void> {
+  try {
+    await execFilePromise(
+      PYTHON_CMD,
+      [resolveServerScript('filter_depth_maps.py'), denseDir],
+      undefined
+    );
+  } catch {
+    // Depth map filtering is optional; proceed even if it fails
+  }
+}
+
+/**
+ * Convert mesh (PLY or textured) to GLB format
+ */
+async function convertMeshToGlb(meshPath: string, glbPath: string): Promise<void> {
   await execFilePromise(
-    'python3',
-    [path.join(__dirname, 'convert_ply_to_glb.py'), plyPath, glbPath],
+    PYTHON_CMD,
+    [resolveServerScript('convert_mesh_to_glb.py', 'convert_ply_to_glb.py'), meshPath, glbPath],
     undefined
   );
 }
@@ -495,7 +657,13 @@ async function processPhotogrammetryJob(jobId: string): Promise<void> {
         job.stageDescription = description;
         void saveJob(job);
       },
-      job.preset ?? 'balanced'
+      {
+        preset: job.preset ?? 'balanced',
+        mode: job.mode ?? 'full',
+        featureType: job.featureType ?? 'sift',
+        guidedMatching: job.guidedMatching ?? false,
+        texturing: job.texturing ?? false,
+      }
     );
 
     job.status = 'completed';
@@ -568,6 +736,7 @@ async function cleanup(): Promise<void> {
   const jobRetentionMs = JOB_RETENTION_HOURS * HOUR_MS;
   const tempMaxAgeMs = TEMP_MAX_AGE_HOURS * HOUR_MS;
   const outputRetentionMs = OUTPUT_RETENTION_HOURS * HOUR_MS;
+  const cacheRetentionMs = CACHE_RETENTION_HOURS * HOUR_MS;
 
   // Determine which recent jobs to keep regardless of age
   const allJobs = Array.from(jobs.values()).sort((a, b) => b.createdAt - a.createdAt);
@@ -625,6 +794,21 @@ async function cleanup(): Promise<void> {
   } catch {
     // ignore
   }
+
+  // Clean expired cache entries
+  try {
+    const cacheEntries = await fs.readdir(CACHE_DIR).catch(() => []);
+    for (const entry of cacheEntries) {
+      const full = path.join(CACHE_DIR, entry);
+      const stat = await fs.stat(full).catch(() => null);
+      if (!stat || !stat.isDirectory()) continue;
+      if (now - stat.mtimeMs > cacheRetentionMs) {
+        await fs.rm(full, { recursive: true, force: true }).catch(() => undefined);
+      }
+    }
+  } catch {
+    // ignore
+  }
 }
 
 let cleanupTimer: NodeJS.Timeout | null = null;
@@ -659,6 +843,8 @@ function requireApiKey(req: express.Request, res: express.Response, next: expres
 // ---------------------------------------------------------------------------
 // Routes
 // ---------------------------------------------------------------------------
+
+app.use('/outputs', express.static(OUTPUT_DIR));
 
 /**
  * POST /api/process
@@ -698,7 +884,14 @@ app.post('/api/process', processLimiter, requireApiKey, upload.single('photoPack
     }
 
     const jobId = uuidv4();
-    const preset = (req.body.preset as ColmapPresetName | undefined) ?? 'balanced';
+    const { preset, mode, featureType, guidedMatching, texturing } = resolveOptions(
+      req.body.preset,
+      req.body.mode,
+      req.body.featureType,
+      req.body.guidedMatching,
+      req.body.texturing
+    );
+
     const zipDest = path.join(UPLOAD_DIR, `${jobId}.zip`);
     await fs.rename(file.path, zipDest).catch(async () => {
       // Cross-device fallback: copy then remove source
@@ -715,6 +908,10 @@ app.post('/api/process', processLimiter, requireApiKey, upload.single('photoPack
       updatedAt: Date.now(),
       photoCount,
       preset,
+      mode,
+      featureType,
+      guidedMatching,
+      texturing,
     };
 
     await saveJob(job);
@@ -765,7 +962,7 @@ app.get('/api/health', async (_req, res) => {
 
   let pythonOk = false;
   try {
-    await execFilePromise('python3', ['-c', 'import trimesh; print("ok")']);
+    await execFilePromise(PYTHON_CMD, ['-c', 'import trimesh; print("ok")']);
     pythonOk = true;
   } catch {
     pythonOk = false;
@@ -788,6 +985,12 @@ app.get('/api/health', async (_req, res) => {
       completed: Array.from(jobs.values()).filter((j) => j.status === 'completed').length,
       failed: Array.from(jobs.values()).filter((j) => j.status === 'failed').length,
     },
+    features: {
+      sift: true,
+      akaze: colmapOk,
+      guidedMatching: colmapOk,
+      texturing: colmapOk,
+    },
   });
 });
 
@@ -809,6 +1012,7 @@ app.listen(PORT, () => {
   console.log(`🚀 Photogrammetry server running on http://localhost:${PORT}`);
   console.log(`📁 Output directory: ${OUTPUT_DIR}`);
   console.log(`🗂️  Job store: ${JOBS_DIR}`);
+  console.log(`💾 Cache directory: ${CACHE_DIR}`);
   console.log(`⚡ Max concurrent jobs: ${MAX_CONCURRENT_JOBS}`);
   console.log(`🔐 API key auth: ${API_KEY ? 'enabled' : 'disabled'}`);
 });

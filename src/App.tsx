@@ -96,15 +96,20 @@ export default function App() {
   const frames = photoSession?.getFrames() ?? [];
   const autoCaptureTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const AUTO_CAPTURE_TARGET = 15;
-  const photogrammetryApi = (import.meta.env.VITE_PHOTOGRAMMETRY_API as string | undefined) ?? '';
-  const defaultWebhookUrl = photogrammetryApi ? `${photogrammetryApi.replace(/\/+$/, '')}/api/process` : '';
-  const webhookUrl = defaultWebhookUrl;
+  const photogrammetryApi = ((import.meta.env.VITE_PHOTOGRAMMETRY_API as string | undefined) ?? '').trim();
+  const normalizeApiBase = (raw: string) =>
+    raw.trim().replace(/\/api\/process\/?$/, '').replace(/\/+$/, '');
+  const defaultWebhookUrl = normalizeApiBase(photogrammetryApi);
   const [webhookOverride, setWebhookOverride] = useState('');
-  const effectiveWebhookUrl = webhookOverride || webhookUrl || defaultWebhookUrl;
+  const effectiveWebhookUrl = normalizeApiBase(webhookOverride) || defaultWebhookUrl;
   const [isWebhookSubmitting, setIsWebhookSubmitting] = useState(false);
 
   const [reconstructionJob, setReconstructionJob] = useState<ReconstructionJob | null>(null);
   const [reconstructionPreset, setReconstructionPreset] = useState<'fast' | 'balanced' | 'high'>('balanced');
+  const [reconstructionMode, setReconstructionMode] = useState<'sparse' | 'full'>('full');
+  const [featureType, setFeatureType] = useState<'sift' | 'akaze' | 'both'>('sift');
+  const [guidedMatching, setGuidedMatching] = useState(false);
+  const [texturing, setTexturing] = useState(false);
   const abortControllerRef = useRef<AbortController | null>(null);
 
   const rebuildFromLastCapture = useCallback(
@@ -152,40 +157,7 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     const assetId = params.get('asset');
     const modelUrl = params.get('model');
-
-    if (assetId) {
-      setIsSharedViewer(true);
-      // Load from LAN share
-      void loadGlbFromUrl(`/api/share/${assetId}.glb`, `Shared Asset ${assetId}`)
-        .then((asset) => {
-          if (sceneRef.current) {
-            sceneRef.current.setAsset(asset);
-            setHasAsset(true);
-            setSourceMode('glb');
-          }
-        })
-        .catch((error) => {
-          setErrorMessage(
-            error instanceof Error ? error.message : 'Failed to load shared asset'
-          );
-        });
-    } else if (modelUrl) {
-      setIsSharedViewer(true);
-      // Load from provided URL
-      void loadGlbFromUrl(modelUrl, 'Shared Model')
-        .then((asset) => {
-          if (sceneRef.current) {
-            sceneRef.current.setAsset(asset);
-            setHasAsset(true);
-            setSourceMode('glb');
-          }
-        })
-        .catch((error) => {
-          setErrorMessage(
-            error instanceof Error ? error.message : 'Failed to load model from URL'
-          );
-        });
-    }
+    const isSharedLaunch = Boolean(assetId || modelUrl);
 
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -216,13 +188,15 @@ export default function App() {
         setModelProgress(100);
         setModelStatusText('Depth model ready');
 
-        // Run initial sample frame so the viewport has an immediate 3D asset.
-        const sample = createSampleTestFrame();
-        client.submitFrame({
-          rgbaBuffer: sample.rgbaBuffer,
-          width: sample.width,
-          height: sample.height,
-        });
+        // Run initial sample frame only when not opening a shared QR model.
+        if (!isSharedLaunch) {
+          const sample = createSampleTestFrame();
+          client.submitFrame({
+            rgbaBuffer: sample.rgbaBuffer,
+            width: sample.width,
+            height: sample.height,
+          });
+        }
       },
       onResult: (result, rgbaSnapshot, width, height) => {
         setBackend(result.backend);
@@ -244,7 +218,44 @@ export default function App() {
       },
     });
     depthClientRef.current = client;
-    client.preload();
+
+    if (assetId) {
+      setIsSharedViewer(true);
+      setSourceMode('glb');
+      void loadGlbFromUrl(`api/share/${assetId}.glb`, `Shared Asset ${assetId}`)
+        .then((asset) => {
+          if (!cancelled && sceneRef.current) {
+            sceneRef.current.setAsset(asset);
+            setHasAsset(true);
+          }
+        })
+        .catch((error) => {
+          if (!cancelled) {
+            setErrorMessage(
+              error instanceof Error ? error.message : 'Failed to load shared asset'
+            );
+          }
+        });
+    } else if (modelUrl) {
+      setIsSharedViewer(true);
+      setSourceMode('glb');
+      void loadGlbFromUrl(modelUrl, 'Shared Model')
+        .then((asset) => {
+          if (!cancelled && sceneRef.current) {
+            sceneRef.current.setAsset(asset);
+            setHasAsset(true);
+          }
+        })
+        .catch((error) => {
+          if (!cancelled) {
+            setErrorMessage(
+              error instanceof Error ? error.message : 'Failed to load model from URL'
+            );
+          }
+        });
+    } else {
+      client.preload();
+    }
 
     return () => {
       cancelled = true;
@@ -317,6 +328,7 @@ export default function App() {
   // Phone-first: auto-start live camera on mount when a camera is available.
   useEffect(() => {
     if (
+      isSharedViewer ||
       !capabilities.hasCamera ||
       sourceMode !== 'camera' ||
       isCameraActive ||
@@ -326,12 +338,16 @@ export default function App() {
       return;
     }
     void startLiveCamera(facingMode);
-  }, [capabilities.hasCamera, sourceMode, isCameraActive, modelReady, isXrActive, facingMode, startLiveCamera]);
+  }, [isSharedViewer, capabilities.hasCamera, sourceMode, isCameraActive, modelReady, isXrActive, facingMode, startLiveCamera]);
 
   const handleSelectSourceMode = useCallback(
     (nextMode: InputSourceMode) => {
       setErrorMessage(null);
+      setIsSharedViewer(false);
       setSourceMode(nextMode);
+      if (!modelReady) {
+        depthClientRef.current?.preload();
+      }
 
       if (nextMode === 'camera') {
         setIsLiveStreaming(true);
@@ -587,8 +603,14 @@ export default function App() {
       abortControllerRef.current = new AbortController();
 
       const photoPack = photoSession.exportPhotoPack();
-      const client = new PhotogrammetryClient(photogrammetryApi);
-      const { jobId } = await client.submitPhotoPack(photoPack, { preset: reconstructionPreset });
+      const client = new PhotogrammetryClient(effectiveWebhookUrl);
+      const { jobId } = await client.submitPhotoPack(photoPack, {
+        preset: reconstructionPreset,
+        mode: reconstructionMode,
+        featureType,
+        guidedMatching,
+        texturing,
+      });
 
       setReconstructionJob({
         id: jobId,
@@ -596,6 +618,10 @@ export default function App() {
         progress: 0,
         frameCount: photoFrameCount,
         preset: reconstructionPreset,
+        mode: reconstructionMode,
+        featureType,
+        guidedMatching,
+        texturing,
       });
 
       void client
@@ -635,7 +661,7 @@ export default function App() {
       setErrorMessage(error instanceof Error ? error.message : 'Failed to submit to webhook');
       setIsWebhookSubmitting(false);
     }
-  }, [photoSession, photoFrameCount, effectiveWebhookUrl, photogrammetryApi, reconstructionPreset]);
+  }, [photoSession, photoFrameCount, effectiveWebhookUrl, reconstructionPreset, reconstructionMode, featureType, guidedMatching, texturing]);
 
   return (
     <Theme theme={themes[defaultThemeSlug]} mode="dark">
@@ -746,6 +772,14 @@ export default function App() {
           isWebhookSubmitting={isWebhookSubmitting}
           preset={reconstructionPreset}
           onPresetChange={setReconstructionPreset}
+          reconstructionMode={reconstructionMode}
+          onReconstructionModeChange={setReconstructionMode}
+          featureType={featureType}
+          onFeatureTypeChange={setFeatureType}
+          guidedMatching={guidedMatching}
+          onGuidedMatchingChange={setGuidedMatching}
+          texturing={texturing}
+          onTexturingChange={setTexturing}
         />
 
         {reconstructionJob && (
