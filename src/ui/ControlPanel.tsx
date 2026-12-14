@@ -13,36 +13,21 @@ import { TextInput } from '@astryxdesign/core/TextInput';
 import { Badge } from '@astryxdesign/core/Badge';
 import { PhotoCaptureGuide } from './PhotoCaptureGuide';
 import { PhotoFramePreview } from './PhotoFramePreview';
-import type { DepthGeometryMode } from '../geometry/depthToMesh';
-import type { CaptureMode } from '../ar/multiPhotoCapture';
-import type { PhotoFrame } from '../ar/multiPhotoCapture';
-
-export type InputSourceMode = 'sample' | 'camera' | 'image' | 'glb';
+import type { CaptureMode, PhotoFrame } from '../ar/multiPhotoCapture';
 
 export interface ControlPanelProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
-  geometryMode: DepthGeometryMode;
-  onGeometryModeChange: (mode: DepthGeometryMode) => void;
-  isLiveStreaming: boolean;
-  onLiveStreamingChange: (streaming: boolean) => void;
   isCameraActive: boolean;
   facingMode: 'environment' | 'user';
   onToggleFacingMode: () => void;
-  depthScale: number;
-  onDepthScaleChange: (val: number) => void;
-  edgeCullThreshold: number;
-  onEdgeCullThresholdChange: (val: number) => void;
-  nearCutoff: number;
-  onNearCutoffChange: (val: number) => void;
   objectScale: number;
   onObjectScaleChange: (val: number) => void;
   objectYawDeg: number;
   onObjectYawDegChange: (val: number) => void;
-  onUploadImageClick: () => void;
+  onUploadPhotosClick: () => void;
   onUploadGlbClick: () => void;
   onResetPlacement: () => void;
-  isDepthDisabled: boolean;
   photoCaptureMode: CaptureMode;
   onPhotoCaptureModeChange: (mode: CaptureMode) => void;
   isPhotoSessionActive: boolean;
@@ -79,27 +64,16 @@ function toSingleNumber(value: number | [number, number]): number {
 export function ControlPanel({
   isOpen,
   onOpenChange,
-  geometryMode,
-  onGeometryModeChange,
-  isLiveStreaming,
-  onLiveStreamingChange,
   isCameraActive,
   facingMode,
   onToggleFacingMode,
-  depthScale,
-  onDepthScaleChange,
-  edgeCullThreshold,
-  onEdgeCullThresholdChange,
-  nearCutoff,
-  onNearCutoffChange,
   objectScale,
   onObjectScaleChange,
   objectYawDeg,
   onObjectYawDegChange,
-  onUploadImageClick,
+  onUploadPhotosClick,
   onUploadGlbClick,
   onResetPlacement,
-  isDepthDisabled,
   photoCaptureMode,
   onPhotoCaptureModeChange,
   isPhotoSessionActive,
@@ -146,7 +120,7 @@ export function ControlPanel({
     <Drawer
       isOpen={isOpen}
       onOpenChange={onOpenChange}
-      label="Scene & Depth Inspector"
+      label="Multi-Photo Scan & AR Inspector"
       side="end"
       width={360}
       hasScrim={false}
@@ -159,119 +133,10 @@ export function ControlPanel({
         <Section padding={0} variant="transparent">
           <VStack gap={3}>
             <Heading level={3} weight="semibold">
-              Capture & Assets
-            </Heading>
-            <HStack gap={2} wrap="wrap">
-              <Button
-                label="Upload Photo"
-                variant="secondary"
-                size="sm"
-                onClick={onUploadImageClick}
-              />
-              <Button
-                label="Import .glb"
-                variant="secondary"
-                size="sm"
-                onClick={onUploadGlbClick}
-              />
-              {isCameraActive && (
-                <Button
-                  label={facingMode === 'environment' ? 'Use Front Camera' : 'Use Rear Camera'}
-                  variant="ghost"
-                  size="sm"
-                  onClick={onToggleFacingMode}
-                />
-              )}
-            </HStack>
-            {isCameraActive && (
-              <Switch
-                label="Continuous Live Depth"
-                description="Turn off to freeze the captured 3D mesh for placement."
-                value={isLiveStreaming}
-                onChange={(checked) => onLiveStreamingChange(checked)}
-                size="sm"
-                labelSpacing="spread"
-                width="100%"
-              />
-            )}
-          </VStack>
-        </Section>
-
-        <Divider />
-
-        <Section padding={0} variant="transparent">
-          <VStack gap={3}>
-            <Heading level={3} weight="semibold">
-              Depth Reconstruction
-            </Heading>
-            <SegmentedControl
-              label="Geometry representation"
-              value={geometryMode}
-              onChange={(val) => onGeometryModeChange(val as DepthGeometryMode)}
-              size="sm"
-              layout="fill"
-              isDisabled={isDepthDisabled}
-            >
-              <SegmentedControlItem value="mesh" label="3D Relief Mesh" />
-              <SegmentedControlItem value="points" label="Point Cloud" />
-            </SegmentedControl>
-
-            <Slider
-              label="Depth Extrusion"
-              value={Math.round(depthScale * 100)}
-              min={10}
-              max={80}
-              step={2}
-              valueDisplay="text"
-              formatValue={(v) => `${v}%`}
-              isDisabled={isDepthDisabled}
-              onChange={(val: number | [number, number]) =>
-                onDepthScaleChange(toSingleNumber(val) / 100)
-              }
-              width="100%"
-            />
-
-            <Slider
-              label="Edge Cutout (Anti-Stretch)"
-              value={Math.round(edgeCullThreshold * 100)}
-              min={3}
-              max={45}
-              step={1}
-              valueDisplay="text"
-              formatValue={(v) => `${v}%`}
-              isDisabled={isDepthDisabled || geometryMode !== 'mesh'}
-              onChange={(val: number | [number, number]) =>
-                onEdgeCullThresholdChange(toSingleNumber(val) / 100)
-              }
-              width="100%"
-            />
-
-            <Slider
-              label="Background Clip"
-              value={Math.round(nearCutoff * 100)}
-              min={0}
-              max={65}
-              step={2}
-              valueDisplay="text"
-              formatValue={(v) => `${v}%`}
-              isDisabled={isDepthDisabled}
-              onChange={(val: number | [number, number]) =>
-                onNearCutoffChange(toSingleNumber(val) / 100)
-              }
-              width="100%"
-            />
-          </VStack>
-        </Section>
-
-        <Divider />
-
-        <Section padding={0} variant="transparent">
-          <VStack gap={3}>
-            <Heading level={3} weight="semibold">
               Multi-Angle Photo Scan
             </Heading>
             <Text type="supporting" color="secondary" size="sm">
-              Capture multiple angles for photogrammetry reconstruction (requires external webhook service).
+              Capture overlapping photos or upload multiple images to build a 3D .glb model.
             </Text>
 
             <SegmentedControl
@@ -292,7 +157,7 @@ export function ControlPanel({
                 label={isPhotoSessionActive ? 'Session Active' : 'Session Idle'}
               />
               <Text type="supporting" color="secondary" size="sm" hasTabularNumbers>
-                {photoFrameCount} frame{photoFrameCount !== 1 ? 's' : ''}
+                {photoFrameCount} photo{photoFrameCount !== 1 ? 's' : ''}
               </Text>
             </HStack>
 
@@ -301,6 +166,50 @@ export function ControlPanel({
                 frames={frames}
                 onRemoveFrame={onRemoveFrame}
                 maxVisible={8}
+              />
+            )}
+
+            <HStack gap={2} wrap="wrap">
+              {!isPhotoSessionActive ? (
+                <Button
+                  label="Start Session"
+                  variant="primary"
+                  size="sm"
+                  onClick={onStartPhotoSession}
+                  isDisabled={!isCameraActive}
+                />
+              ) : (
+                <>
+                  <Button
+                    label="Stop Session"
+                    variant="destructive"
+                    size="sm"
+                    onClick={onStopPhotoSession}
+                  />
+                  {photoCaptureMode === 'manual' && (
+                    <Button
+                      label="Capture Frame"
+                      variant="secondary"
+                      size="sm"
+                      onClick={onCapturePhotoFrame}
+                    />
+                  )}
+                </>
+              )}
+              <Button
+                label="Upload Photos"
+                variant="secondary"
+                size="sm"
+                onClick={onUploadPhotosClick}
+              />
+            </HStack>
+
+            {isPhotoSessionActive && (
+              <PhotoCaptureGuide
+                isSessionActive={isPhotoSessionActive}
+                frameCount={photoFrameCount}
+                captureMode={photoCaptureMode}
+                onDismiss={() => {}}
               />
             )}
 
@@ -389,7 +298,7 @@ export function ControlPanel({
 
             <Switch
               label="Texture reconstruction"
-              description="Adds color textures to the final mesh (like Meshroom Texturing node)"
+              description="Adds color textures to the final mesh"
               value={texturing}
               onChange={(checked) => onTexturingChange(checked)}
               size="sm"
@@ -397,44 +306,6 @@ export function ControlPanel({
               width="100%"
               isDisabled={isPhotoSessionActive || reconstructionMode === 'sparse'}
             />
-
-            <HStack gap={2} wrap="wrap">
-              {!isPhotoSessionActive ? (
-                <Button
-                  label="Start Session"
-                  variant="primary"
-                  size="sm"
-                  onClick={onStartPhotoSession}
-                  isDisabled={!isCameraActive}
-                />
-              ) : (
-                <>
-                  <Button
-                    label="Stop Session"
-                    variant="destructive"
-                    size="sm"
-                    onClick={onStopPhotoSession}
-                  />
-                  {photoCaptureMode === 'manual' && (
-                    <Button
-                      label="Capture Frame"
-                      variant="secondary"
-                      size="sm"
-                      onClick={onCapturePhotoFrame}
-                    />
-                  )}
-                </>
-              )}
-            </HStack>
-
-            {isPhotoSessionActive && (
-              <PhotoCaptureGuide
-                isSessionActive={isPhotoSessionActive}
-                frameCount={photoFrameCount}
-                captureMode={photoCaptureMode}
-                onDismiss={() => {}}
-              />
-            )}
 
             {photoFrameCount > 0 && (
               <>
@@ -476,7 +347,7 @@ export function ControlPanel({
                       label=""
                       value={webhookOverride}
                       onChange={(val: string) => onWebhookOverrideChange(val)}
-                      placeholder={defaultWebhookUrl || 'http://localhost:3001/api/process'}
+                      placeholder={defaultWebhookUrl || 'http://localhost:3001'}
                       width="100%"
                     />
                   )}
@@ -501,8 +372,24 @@ export function ControlPanel({
         <Section padding={0} variant="transparent">
           <VStack gap={3}>
             <Heading level={3} weight="semibold">
-              AR Placement Transform
+              Scene & AR Placement
             </Heading>
+            <HStack gap={2} wrap="wrap">
+              <Button
+                label="Import .glb"
+                variant="secondary"
+                size="sm"
+                onClick={onUploadGlbClick}
+              />
+              {isCameraActive && (
+                <Button
+                  label={facingMode === 'environment' ? 'Use Front Camera' : 'Use Rear Camera'}
+                  variant="ghost"
+                  size="sm"
+                  onClick={onToggleFacingMode}
+                />
+              )}
+            </HStack>
             <Slider
               label="Scale"
               value={Math.round(objectScale * 100)}

@@ -27,8 +27,31 @@ export interface MultiPhotoCaptureOptions {
   onFrameCaptured?: (frameCount: number) => void;
 }
 
+function readImageDimensions(blob: Blob): Promise<{ width: number; height: number; img?: HTMLImageElement }> {
+  if (typeof Image === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    return Promise.resolve({ width: 0, height: 0 });
+  }
+  const objectUrl = URL.createObjectURL(blob);
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve({
+        width: img.naturalWidth || img.width || 0,
+        height: img.naturalHeight || img.height || 0,
+        img,
+      });
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve({ width: 0, height: 0 });
+    };
+    img.src = objectUrl;
+  });
+}
+
 /**
- * Manages multi-angle photo capture session for photogrammetry workflows.
+ * Manages multi-angle photo capture and batch image uploads for photogrammetry workflows.
  */
 export class MultiPhotoCaptureSession {
   private frames: PhotoFrame[] = [];
@@ -88,7 +111,7 @@ export class MultiPhotoCaptureSession {
     canvas.toBlob(
       (blob) => {
         if (!blob) return;
-        blob.arrayBuffer().then((buffer) => {
+        void blob.arrayBuffer().then((buffer) => {
           this.frames.push({
             timestamp: Date.now(),
             width,
@@ -103,6 +126,67 @@ export class MultiPhotoCaptureSession {
     );
   }
 
+  /**
+   * Adds multiple user-selected image files into the photogrammetry photo pack.
+   */
+  async addImageFiles(files: FileList | File[]): Promise<number> {
+    const fileList = Array.from(files);
+    let added = 0;
+
+    for (const file of fileList) {
+      const isJpeg = file.type === 'image/jpeg' || /\.jpe?g$/i.test(file.name);
+      const meta = await readImageDimensions(file);
+
+      if (isJpeg || !meta.img) {
+        const buffer = await file.arrayBuffer();
+        this.frames.push({
+          timestamp: Date.now(),
+          width: meta.width,
+          height: meta.height,
+          jpeg: new Uint8Array(buffer),
+        });
+        added++;
+        continue;
+      }
+
+      const canvas = document.createElement('canvas');
+      canvas.width = meta.width || 1024;
+      canvas.height = meta.height || 1024;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        const buffer = await file.arrayBuffer();
+        this.frames.push({
+          timestamp: Date.now(),
+          width: meta.width,
+          height: meta.height,
+          jpeg: new Uint8Array(buffer),
+        });
+        added++;
+        continue;
+      }
+
+      ctx.drawImage(meta.img, 0, 0, canvas.width, canvas.height);
+      const jpegBlob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, 'image/jpeg', 0.92)
+      );
+      if (jpegBlob) {
+        const buffer = await jpegBlob.arrayBuffer();
+        this.frames.push({
+          timestamp: Date.now(),
+          width: canvas.width,
+          height: canvas.height,
+          jpeg: new Uint8Array(buffer),
+        });
+        added++;
+      }
+    }
+
+    if (added > 0) {
+      this.onFrameCaptured?.(this.frames.length);
+    }
+    return added;
+  }
+
   getFrameCount(): number {
     return this.frames.length;
   }
@@ -112,9 +196,6 @@ export class MultiPhotoCaptureSession {
     this.frames = [];
   }
 
-  /**
-   * Remove a specific frame by index
-   */
   removeFrame(index: number): void {
     if (index >= 0 && index < this.frames.length) {
       this.frames.splice(index, 1);
@@ -122,9 +203,6 @@ export class MultiPhotoCaptureSession {
     }
   }
 
-  /**
-   * Get all frames (for preview purposes)
-   */
   getFrames(): PhotoFrame[] {
     return [...this.frames];
   }

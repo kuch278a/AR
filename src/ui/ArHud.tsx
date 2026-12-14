@@ -4,32 +4,21 @@ import { Button } from '@astryxdesign/core/Button';
 import { Card } from '@astryxdesign/core/Card';
 import { Heading } from '@astryxdesign/core/Heading';
 import { VStack, HStack } from '@astryxdesign/core';
-import { ProgressBar } from '@astryxdesign/core/ProgressBar';
-import { SegmentedControl, SegmentedControlItem } from '@astryxdesign/core/SegmentedControl';
 import { StatusDot } from '@astryxdesign/core/StatusDot';
 import { Text } from '@astryxdesign/core/Text';
 import type { RuntimeCapabilities } from '../ar/capabilities';
-import type { InferenceBackend } from '../worker/depthTypes';
-import type { InputSourceMode } from './ControlPanel';
 
 export interface ArHudProps {
-  sourceMode: InputSourceMode;
-  onSelectSourceMode: (mode: InputSourceMode) => void;
-  backend: InferenceBackend | null;
-  modelReady: boolean;
-  modelProgress: number;
-  modelStatusText: string;
-  inferenceMs: number | null;
-  isLiveStreaming: boolean;
+  isCameraActive: boolean;
   isXrActive: boolean;
   hasAsset: boolean;
   capabilities: RuntimeCapabilities;
   errorMessage: string | null;
   onDismissError: () => void;
-  onCaptureSnapshot: () => void;
   onToggleXr: () => void;
   onOpenControls: () => void;
   onOpenShare?: () => void;
+  onUploadPhotosClick: () => void;
   isSharedViewer?: boolean;
   isAutoCapturing: boolean;
   onAutoCapture: () => void;
@@ -52,51 +41,54 @@ function useBlockXrSelect(ref: React.RefObject<HTMLElement | null>) {
 }
 
 export function ArHudHeader({
-  sourceMode,
-  onSelectSourceMode,
-  backend,
-  modelReady,
-  modelProgress,
-  modelStatusText,
-  inferenceMs,
+  isCameraActive,
   isXrActive,
-  capabilities,
+  hasAsset,
   errorMessage,
   onDismissError,
   onOpenControls,
   onOpenShare,
+  onUploadPhotosClick,
   isSharedViewer,
+  isAutoCapturing,
+  photoFrameCount,
 }: Pick<
   ArHudProps,
-  | 'sourceMode'
-  | 'onSelectSourceMode'
-  | 'backend'
-  | 'modelReady'
-  | 'modelProgress'
-  | 'modelStatusText'
-  | 'inferenceMs'
+  | 'isCameraActive'
   | 'isXrActive'
-  | 'capabilities'
+  | 'hasAsset'
   | 'errorMessage'
   | 'onDismissError'
   | 'onOpenControls'
   | 'onOpenShare'
+  | 'onUploadPhotosClick'
   | 'isSharedViewer'
+  | 'isAutoCapturing'
+  | 'photoFrameCount'
 >) {
   const headerRef = useRef<HTMLDivElement | null>(null);
   useBlockXrSelect(headerRef);
 
-  const statusVariant = !modelReady
-    ? 'warning'
-    : isXrActive
-      ? 'accent'
-      : 'success';
+  const statusVariant = isXrActive || isSharedViewer
+    ? 'accent'
+    : isAutoCapturing
+      ? 'warning'
+      : isCameraActive || photoFrameCount > 0
+        ? 'success'
+        : 'neutral';
 
+  const photoLabel = `${photoFrameCount} photo${photoFrameCount === 1 ? '' : 's'}`;
   const statusText = isXrActive
     ? 'WebXR AR Active — Tap a surface to place'
-    : modelReady
-      ? `${backend === 'webgpu' ? 'WebGPU' : 'WASM'} Ready${inferenceMs !== null ? ` · ${inferenceMs} ms` : ''}`
-      : modelStatusText;
+    : isSharedViewer
+      ? 'Shared 3D Asset Ready'
+      : isAutoCapturing
+        ? `Capturing (${photoLabel})…`
+        : isCameraActive
+          ? `Camera Ready · ${photoLabel}`
+          : photoFrameCount > 0
+            ? `${photoLabel} ready for 3D`
+            : 'Capture or upload multi-angle photos';
 
   return (
     <VStack
@@ -109,12 +101,12 @@ export function ArHudHeader({
           <VStack gap={1}>
             <HStack gap={2} align="center">
               <Heading level={4} weight="semibold">
-                Depth2AR
+                Photo2AR
               </Heading>
               <StatusDot
                 variant={statusVariant}
-                label="Engine status"
-                isPulsing={!modelReady || isXrActive}
+                label="Capture status"
+                isPulsing={isAutoCapturing || isXrActive}
               />
               <Text type="supporting" color="secondary" size="sm" hasTabularNumbers>
                 {statusText}
@@ -125,25 +117,19 @@ export function ArHudHeader({
           <HStack gap={2} align="center" wrap="wrap">
             {!isXrActive && (
               <>
-                <SegmentedControl
-                  label="Input source"
-                  value={sourceMode}
-                  onChange={(val) => onSelectSourceMode(val as InputSourceMode)}
+                <Button
+                  label="Upload Photos"
+                  variant="secondary"
                   size="sm"
-                >
-                  <SegmentedControlItem
-                    value="camera"
-                    label="Live Camera"
-                    isDisabled={!capabilities.hasCamera}
-                  />
-                </SegmentedControl>
+                  onClick={onUploadPhotosClick}
+                />
                 <Button
                   label="Controls"
                   variant="secondary"
                   size="sm"
                   onClick={onOpenControls}
                 />
-                {onOpenShare && (
+                {hasAsset && onOpenShare && (
                   <Button
                     label="Share"
                     variant="secondary"
@@ -155,25 +141,13 @@ export function ArHudHeader({
             )}
           </HStack>
         </HStack>
-
-        {!modelReady && (
-          <VStack gap={1} paddingBlockStart={2}>
-            <ProgressBar
-              label="Loading Depth Anything V2 model"
-              value={modelProgress}
-              max={100}
-              hasValueLabel
-              variant="accent"
-            />
-          </VStack>
-        )}
       </Card>
 
       {isSharedViewer && (
         <Banner
           status="info"
           title="Shared AR Asset"
-          description="You are viewing a shared AR asset. Tap 'Enter AR' to place it in your space."
+          description="You are viewing a shared 3D model. Tap 'Enter WebXR AR' to place it in your space."
           elevation="med"
         />
       )}
@@ -194,14 +168,12 @@ export function ArHudHeader({
 }
 
 export function ArHudFooter({
-  sourceMode,
-  isLiveStreaming,
   isXrActive,
   hasAsset,
-  modelReady,
   capabilities,
-  onCaptureSnapshot,
   onToggleXr,
+  onUploadPhotosClick,
+  isSharedViewer,
   isAutoCapturing,
   onAutoCapture,
   photoFrameCount,
@@ -210,14 +182,12 @@ export function ArHudFooter({
   onSubmitToWebhook,
 }: Pick<
   ArHudProps,
-  | 'sourceMode'
-  | 'isLiveStreaming'
   | 'isXrActive'
   | 'hasAsset'
-  | 'modelReady'
   | 'capabilities'
-  | 'onCaptureSnapshot'
   | 'onToggleXr'
+  | 'onUploadPhotosClick'
+  | 'isSharedViewer'
   | 'isAutoCapturing'
   | 'onAutoCapture'
   | 'photoFrameCount'
@@ -242,29 +212,42 @@ export function ArHudFooter({
     >
       <Card variant="muted" padding={3} elevation="med">
         <HStack gap={3} align="center" wrap="wrap" justify="center">
-          {sourceMode === 'camera' && !isXrActive && (
+          {!isXrActive && !isSharedViewer && (
             <>
-              <Button
-                label={isLiveStreaming ? 'Freeze 3D Snapshot' : 'Capture Frame'}
-                variant="secondary"
-                size="md"
-                isDisabled={!modelReady || isAutoCapturing}
-                onClick={onCaptureSnapshot}
-              />
-              {isAutoCapturing ? (
+              {capabilities.hasCamera && (
+                isAutoCapturing ? (
+                  <Button
+                    label="Cancel"
+                    variant="destructive"
+                    size="md"
+                    onClick={onAutoCapture}
+                  />
+                ) : (
+                  <Button
+                    label="Capture 15 Photos"
+                    variant="primary"
+                    size="md"
+                    onClick={onAutoCapture}
+                  />
+                )
+              )}
+
+              {!capabilities.hasCamera && (
                 <Button
-                  label="Cancel"
-                  variant="destructive"
+                  label="Upload Photos"
+                  variant="secondary"
                   size="md"
-                  onClick={onAutoCapture}
+                  onClick={onUploadPhotosClick}
                 />
-              ) : (
+              )}
+
+              {photoFrameCount >= 3 && webhookUrl && (
                 <Button
-                  label="Capture 15 Photos"
+                  label={isWebhookSubmitting ? 'Submitting...' : 'Build 3D (.glb)'}
                   variant="primary"
                   size="md"
-                  isDisabled={!modelReady}
-                  onClick={onAutoCapture}
+                  isDisabled={isWebhookSubmitting}
+                  onClick={onSubmitToWebhook}
                 />
               )}
             </>
@@ -287,16 +270,6 @@ export function ArHudFooter({
             <Text type="supporting" color="secondary" size="sm">
               Virtual plane active (WebXR immersive-ar available on Android Chrome)
             </Text>
-          )}
-
-          {photoFrameCount > 0 && webhookUrl && (
-            <Button
-              label={isWebhookSubmitting ? 'Submitting...' : 'Submit to Webhook'}
-              variant="primary"
-              size="md"
-              isDisabled={isWebhookSubmitting}
-              onClick={onSubmitToWebhook}
-            />
           )}
         </HStack>
       </Card>

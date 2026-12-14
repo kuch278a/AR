@@ -23,9 +23,6 @@ export default defineConfig(async ({ mode }) => {
     worker: {
       format: 'es' as const,
     },
-    optimizeDeps: {
-      exclude: ['@huggingface/transformers'],
-    },
     test: {
       globals: true,
       environment: 'jsdom',
