@@ -122,14 +122,21 @@ export function ControlPanel({
       onOpenChange={onOpenChange}
       label="Scene & Depth Inspector"
       side="end"
-      width={360}
+      width={280}
       hasScrim={true}
     >
       <VStack
         ref={panelRef}
         gap={4}
         className="ar-interactive-surface"
-        style={{ maxHeight: '85vh', overflowY: 'auto', WebkitOverflowScrolling: 'touch' }}
+        style={{
+          maxHeight: '85vh',
+          overflowY: 'auto',
+          WebkitOverflowScrolling: 'touch',
+          width: '100%',
+          wordWrap: 'break-word',
+          overflowWrap: 'break-word',
+        }}
       >
         <HStack justify="between" align="center" width="100%">
           <Heading level={3} weight="semibold">
