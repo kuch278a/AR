@@ -23,6 +23,42 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
   };
 }
 
+// Mock URL.createObjectURL and URL.revokeObjectURL for image loading tests
+if (typeof globalThis.URL.createObjectURL === 'function') {
+  globalThis.URL.createObjectURL = vi.fn((blob: Blob) => `blob:mock://${blob.size}`);
+  globalThis.URL.revokeObjectURL = vi.fn();
+}
+
+// Mock Image constructor for image dimension reading tests
+class MockImage {
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  src: string = '';
+  naturalWidth = 640;
+  naturalHeight = 480;
+  width = 640;
+  height = 480;
+
+  constructor() {
+    // Use a setter that triggers onload asynchronously
+    let _src = '';
+    Object.defineProperty(this, 'src', {
+      set(value: string) {
+        _src = value;
+        setTimeout(() => {
+          this.onload?.();
+        }, 0);
+      },
+      get() {
+        return _src;
+      },
+      configurable: true,
+    });
+  }
+}
+globalThis.Image = MockImage as unknown as typeof Image;
+
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
 });
