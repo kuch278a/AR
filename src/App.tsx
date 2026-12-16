@@ -369,17 +369,6 @@ export default function App() {
     autoCaptureTimerRef.current = id;
   }, [isCameraActive, facingMode, startLiveCamera, handleCancelAutoCapture, photoSession]);
 
-  const handleExportPhotoPack = useCallback(() => {
-    if (!photoSession) return;
-    const blob = photoSession.exportPhotoPack();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `photo-pack-${Date.now()}.zip`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }, [photoSession]);
-
   const handleResetPhotoSession = useCallback(() => {
     photoSession?.reset();
     setPhotoFrameCount(0);
@@ -416,9 +405,9 @@ export default function App() {
       if (abortControllerRef.current) abortControllerRef.current.abort();
       abortControllerRef.current = new AbortController();
 
-      const photoPack = photoSession.exportPhotoPack();
+      const rawFrames = photoSession.exportRawFrames();
       const client = new PhotogrammetryClient(effectiveWebhookUrl);
-      const { jobId } = await client.submitPhotoPack(photoPack, {
+      const { jobId } = await client.submitRawPhotos(rawFrames, {
         preset: reconstructionPreset,
         mode: reconstructionMode,
         featureType,
@@ -568,7 +557,6 @@ export default function App() {
           onStartPhotoSession={handleStartPhotoSession}
           onStopPhotoSession={handleStopPhotoSession}
           onCapturePhotoFrame={handleCapturePhotoFrame}
-          onExportPhotoPack={handleExportPhotoPack}
           onResetPhotoSession={handleResetPhotoSession}
           webhookUrl={effectiveWebhookUrl}
           defaultWebhookUrl={defaultWebhookUrl}

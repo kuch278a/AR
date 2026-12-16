@@ -243,7 +243,7 @@ export function ArHudFooter({
 
               {photoFrameCount >= 3 && webhookUrl && (
                 <Button
-                  label={isWebhookSubmitting ? 'Submitting...' : 'Build 3D (.glb)'}
+                  label={isWebhookSubmitting ? 'Building 3D…' : 'Build 3D (.glb)'}
                   variant="primary"
                   size="md"
                   isDisabled={isWebhookSubmitting}

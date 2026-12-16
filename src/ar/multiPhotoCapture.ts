@@ -208,6 +208,17 @@ export class MultiPhotoCaptureSession {
   }
 
   /**
+   * Returns all captured frames as individual JPEG blobs ready to be POSTed
+   * as multipart files (no ZIP packing). Filenames match the photo-pack manifest.
+   */
+  exportRawFrames(): Array<{ blob: Blob; filename: string }> {
+    return this.frames.map((frame, index) => ({
+      blob: new Blob([new Uint8Array(frame.jpeg)], { type: 'image/jpeg' }),
+      filename: `frame_${String(index).padStart(4, '0')}.jpg`,
+    }));
+  }
+
+  /**
    * Exports all captured frames as a .zip Photo Pack with manifest.json.
    */
   exportPhotoPack(): Blob {
@@ -234,30 +245,5 @@ export class MultiPhotoCaptureSession {
 
     const zipped = zipSync(files, { level: 6 });
     return new Blob([zipped], { type: 'application/zip' });
-  }
-
-  /**
-   * Posts the photo pack to a user-configured webhook URL and returns the .glb URL.
-   */
-  async submitToWebhook(webhookUrl: string): Promise<string> {
-    const photoPack = this.exportPhotoPack();
-    const formData = new FormData();
-    formData.append('photoPack', photoPack, 'capture.zip');
-
-    const response = await fetch(webhookUrl, {
-      method: 'POST',
-      body: formData,
-    });
-
-    if (!response.ok) {
-      throw new Error(`Webhook failed: ${response.status} ${response.statusText}`);
-    }
-
-    const json = await response.json();
-    if (!json.glbUrl) {
-      throw new Error('Webhook response missing glbUrl field');
-    }
-
-    return json.glbUrl;
   }
 }

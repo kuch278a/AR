@@ -79,6 +79,48 @@ export class PhotogrammetryClient {
   }
 
   /**
+   * Submit individual photo files (no ZIP) for reconstruction.
+   * Files are sent as multipart `photos` fields; the backend writes them
+   * straight to its temp store and runs the COLMAP pipeline.
+   */
+  async submitRawPhotos(
+    frames: Array<{ blob: Blob; filename: string }>,
+    options?: PhotogrammetrySubmitOptions
+  ): Promise<SubmitResponse> {
+    const formData = new FormData();
+    for (const frame of frames) {
+      formData.append('photos', frame.blob, frame.filename);
+    }
+    if (options?.preset) {
+      formData.append('preset', options.preset);
+    }
+    if (options?.mode) {
+      formData.append('mode', options.mode);
+    }
+    if (options?.featureType) {
+      formData.append('featureType', options.featureType);
+    }
+    if (options?.guidedMatching !== undefined) {
+      formData.append('guidedMatching', String(options.guidedMatching));
+    }
+    if (options?.texturing !== undefined) {
+      formData.append('texturing', String(options.texturing));
+    }
+
+    const response = await fetch(`${this.baseUrl}/api/process-raw`, {
+      method: 'POST',
+      body: formData,
+    });
+
+    if (!response.ok) {
+      const error = await response.text();
+      throw new Error(`Raw submission failed: ${response.status} ${error}`);
+    }
+
+    return response.json();
+  }
+
+  /**
    * Get job status (single check)
    */
   async getStatus(jobId: string): Promise<JobStatus> {

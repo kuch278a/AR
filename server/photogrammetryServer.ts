@@ -27,7 +27,6 @@ function resolveServerScript(filename: string, fallbackFilename?: string): strin
   return candidates.find((candidate) => fsSync.existsSync(candidate)) ?? candidates[0];
 }
 const app = express();
-const upload = multer({ dest: 'uploads/' });
 
 // ---------------------------------------------------------------------------
 // Configuration
@@ -61,6 +60,10 @@ const TEMP_MAX_AGE_HOURS = Number(process.env.TEMP_MAX_AGE_HOURS || 24);
 const OUTPUT_RETENTION_HOURS = Number(process.env.OUTPUT_RETENTION_HOURS || 24);
 const CLEANUP_INTERVAL_MS = Number(process.env.CLEANUP_INTERVAL_MS || 30 * 60 * 1000);
 const CACHE_RETENTION_HOURS = Number(process.env.CACHE_RETENTION_HOURS || 168);
+
+// Multer memory storage: keeps small uploads in RAM; we read into a Buffer and write
+// to the job temp dir ourselves, avoiding cross-device rename issues.
+const upload = multer({ storage: multer.memoryStorage(), limits: { files: MAX_PHOTOS } });
 
 // Quality presets for COLMAP
 export type ColmapPresetName = 'fast' | 'balanced' | 'high';
@@ -198,6 +201,8 @@ export interface Job {
   featureType?: FeatureType;
   guidedMatching?: boolean;
   texturing?: boolean;
+  /** Which upload path created this job: ZIP photo-pack or raw frames. */
+  source?: 'zip' | 'raw';
 }
 
 const jobs = new Map<string, Job>();
@@ -362,9 +367,9 @@ async function runColmapStep(
 }
 
 /**
- * Extract uploaded photo pack ZIP and return frame paths
+ * Extract uploaded photo pack ZIP and return frame paths, manifest, and any non-image files.
  */
-async function extractPhotoPack(zipPath: string, jobId: string): Promise<string[]> {
+async function extractPhotoPack(zipPath: string, jobId: string): Promise<{ framePaths: string[]; manifest: string; unknown: string[] }> {
   const jobDir = path.join(TEMP_DIR, jobId);
   await fs.mkdir(jobDir, { recursive: true });
 
@@ -372,8 +377,11 @@ async function extractPhotoPack(zipPath: string, jobId: string): Promise<string[
   const unzipped = unzipSync(new Uint8Array(zipBuffer));
 
   const framePaths: string[] = [];
+  let manifest = '';
+  const unknown: string[] = [];
   for (const [filename, data] of Object.entries(unzipped)) {
     if (filename === 'manifest.json') {
+      manifest = Buffer.from(data).toString('utf8');
       await fs.writeFile(path.join(jobDir, 'manifest.json'), data);
       continue;
     }
@@ -381,10 +389,62 @@ async function extractPhotoPack(zipPath: string, jobId: string): Promise<string[
       const framePath = path.join(jobDir, filename);
       await fs.writeFile(framePath, data);
       framePaths.push(framePath);
+    } else {
+      unknown.push(filename);
     }
   }
 
-  return framePaths.sort();
+  return { framePaths: framePaths.sort(), manifest, unknown };
+}
+
+/**
+ * Write uploaded raw JPEG/PNG frames (multipart) directly to the job temp dir,
+ * building a manifest.json without any ZIP encoding/decoding.
+ */
+async function storeRawFrames(
+  files: Array<{ originalname: string; buffer: Buffer }>,
+  jobId: string
+): Promise<{ framePaths: string[]; manifest: string; unknown: string[] }> {
+  const jobDir = path.join(TEMP_DIR, jobId);
+  await fs.mkdir(jobDir, { recursive: true });
+
+  const imageExt = /\.(jpe?g|png)$/i;
+  const frameFiles: string[] = [];
+  const unknown: string[] = [];
+
+  for (const file of files) {
+    if (imageExt.test(file.originalname)) {
+      const safeName = path.basename(file.originalname).replace(/[^A-Za-z0-9._-]/g, '_');
+      const dest = path.join(jobDir, safeName);
+      await fs.writeFile(dest, file.buffer);
+      frameFiles.push(safeName);
+    } else {
+      unknown.push(file.originalname);
+    }
+  }
+
+  const framePaths = frameFiles
+    .map((f) => path.join(jobDir, f))
+    .sort();
+
+  const manifest = JSON.stringify(
+    {
+      version: '1.0',
+      captureMode: 'raw',
+      frameCount: framePaths.length,
+      frames: frameFiles.map((filename, _index) => ({
+        filename,
+        timestamp: 0,
+        width: 0,
+        height: 0,
+      })),
+    },
+    null,
+    2
+  );
+  await fs.writeFile(path.join(jobDir, 'manifest.json'), manifest, 'utf8');
+
+  return { framePaths, manifest, unknown };
 }
 
 /**
@@ -626,7 +686,7 @@ async function convertMeshToGlb(meshPath: string, glbPath: string): Promise<void
 }
 
 /**
- * Process a queued photogrammetry job
+ * Process a queued photogrammetry job from a ZIP photo pack
  */
 async function processPhotogrammetryJob(jobId: string): Promise<void> {
   const job = jobs.get(jobId);
@@ -641,7 +701,7 @@ async function processPhotogrammetryJob(jobId: string): Promise<void> {
     job.progress = 0;
     await saveJob(job);
 
-    const framePaths = await extractPhotoPack(zipPath, jobId);
+    const { framePaths } = await extractPhotoPack(zipPath, jobId);
 
     if (framePaths.length < MIN_PHOTOS) {
       throw new Error(`At least ${MIN_PHOTOS} photos are required for reconstruction (got ${framePaths.length}).`);
@@ -693,10 +753,87 @@ async function processPhotogrammetryJob(jobId: string): Promise<void> {
   }
 }
 
+/**
+ * Process a queued photogrammetry job from raw (non-zipped) uploaded frames.
+ * Raw frames are stored directly in the job temp dir; no ZIP is written to uploads/.
+ */
+async function processRawPhotogrammetryJob(jobId: string): Promise<void> {
+  const job = jobs.get(jobId);
+  if (!job) return;
+
+  // Raw frames were written to temp by storeRawFrames() before enqueue.
+  const jobDir = path.join(TEMP_DIR, jobId);
+
+  try {
+    job.status = 'processing';
+    job.stage = 'queued';
+    job.progress = 0;
+    await saveJob(job);
+
+    // Read frame paths + manifest from the raw store layout.
+    const manifestRaw = await fs.readFile(path.join(jobDir, 'manifest.json'), 'utf8').catch(() => '{}');
+    const manifestRecord = JSON.parse(manifestRaw) as { frames?: Array<{ filename: string }> };
+
+    const framePaths = (manifestRecord.frames ?? [])
+      .map((f) => path.join(jobDir, f.filename))
+      .filter((p) => p.endsWith('.jpg') || p.endsWith('.jpeg') || p.endsWith('.png'))
+      .sort();
+
+    if (framePaths.length < MIN_PHOTOS) {
+      throw new Error(`At least ${MIN_PHOTOS} photos are required for reconstruction (got ${framePaths.length}).`);
+    }
+
+    job.frameCount = framePaths.length;
+    job.photoCount = framePaths.length;
+    await saveJob(job);
+
+    await runColmapReconstruction(
+      framePaths,
+      jobId,
+      (stage, description, progress) => {
+        if (typeof progress === 'number') job.progress = progress;
+        job.stage = stage;
+        job.stageDescription = description;
+        void saveJob(job);
+      },
+      {
+        preset: job.preset ?? 'balanced',
+        mode: job.mode ?? 'full',
+        featureType: job.featureType ?? 'sift',
+        guidedMatching: job.guidedMatching ?? false,
+        texturing: job.texturing ?? false,
+      }
+    );
+
+    job.status = 'completed';
+    job.progress = 100;
+    job.stage = 'complete';
+    job.glbUrl = `${BASE_URL}/outputs/${jobId}.glb`;
+    await saveJob(job);
+
+    console.log(`✅ Raw job ${jobId} completed: ${job.glbUrl}`);
+  } catch (error) {
+    const message =
+      error instanceof ColmapError
+        ? error.message
+        : error instanceof Error
+          ? error.message
+          : 'Unknown error during processing';
+    console.error(`❌ Raw job ${jobId} failed:`, message);
+    job.status = 'failed';
+    job.error = message;
+    await saveJob(job);
+  } finally {
+    // Remove temp frames to free disk; raw jobs have no zip to keep.
+    await fs.rm(jobDir, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // In-process job queue with concurrency control
 // ---------------------------------------------------------------------------
-const queue: string[] = [];
+type QueueKind = 'zip' | 'raw';
+const queue: Array<{ jobId: string; kind: QueueKind }> = [];
 let running = 0;
 let processingLoop = false;
 
@@ -708,13 +845,17 @@ async function processQueue(): Promise<void> {
       while (running >= MAX_CONCURRENT_JOBS) {
         await new Promise((resolve) => setTimeout(resolve, 500));
       }
-      const jobId = queue.shift();
-      if (!jobId) continue;
-      const job = jobs.get(jobId);
+      const item = queue.shift();
+      if (!item) continue;
+      const job = jobs.get(item.jobId);
       if (!job || job.status !== 'queued') continue;
       running++;
       try {
-        await processPhotogrammetryJob(jobId);
+        if (item.kind === 'raw') {
+          await processRawPhotogrammetryJob(item.jobId);
+        } else {
+          await processPhotogrammetryJob(item.jobId);
+        }
       } finally {
         running--;
       }
@@ -724,9 +865,13 @@ async function processQueue(): Promise<void> {
   }
 }
 
-function enqueueJob(jobId: string): void {
-  queue.push(jobId);
+function enqueueJob(jobId: string, kind: QueueKind = 'zip'): void {
+  queue.push({ jobId, kind });
   void processQueue();
+}
+
+function queuePosition(jobId: string): number {
+  return queue.filter((q) => q.jobId !== jobId).length + 1;
 }
 
 // ---------------------------------------------------------------------------
@@ -863,7 +1008,7 @@ app.post('/api/process', processLimiter, requireApiKey, upload.single('photoPack
     // Pre-submit validation: count photos in the zip
     let photoCount = 0;
     try {
-      const zipBuffer = await fs.readFile(file.path);
+      const zipBuffer = file.buffer ?? fsSync.readFileSync(file.path);
       const unzipped = unzipSync(new Uint8Array(zipBuffer));
       photoCount = Object.keys(unzipped).filter(
         (f) => f.endsWith('.jpg') || f.endsWith('.jpeg') || f.endsWith('.png')
@@ -873,14 +1018,12 @@ app.post('/api/process', processLimiter, requireApiKey, upload.single('photoPack
     }
 
     if (photoCount < MIN_PHOTOS) {
-      await fs.unlink(file.path).catch(() => undefined);
       return res.status(400).json({
         error: `Too few photos: at least ${MIN_PHOTOS} required (got ${photoCount}).`,
       });
     }
 
     if (photoCount > MAX_PHOTOS) {
-      await fs.unlink(file.path).catch(() => undefined);
       return res.status(400).json({
         error: `Too many photos: maximum ${MAX_PHOTOS} allowed (got ${photoCount}).`,
       });
@@ -896,11 +1039,7 @@ app.post('/api/process', processLimiter, requireApiKey, upload.single('photoPack
     );
 
     const zipDest = path.join(UPLOAD_DIR, `${jobId}.zip`);
-    await fs.rename(file.path, zipDest).catch(async () => {
-      // Cross-device fallback: copy then remove source
-      await fs.copyFile(file.path, zipDest);
-      await fs.unlink(file.path).catch(() => undefined);
-    });
+    await fs.writeFile(zipDest, file.buffer ?? fsSync.readFileSync(file.path));
 
     const job: Job = {
       id: jobId,
@@ -915,15 +1054,16 @@ app.post('/api/process', processLimiter, requireApiKey, upload.single('photoPack
       featureType,
       guidedMatching,
       texturing,
+      source: 'zip',
     };
 
     await saveJob(job);
-    enqueueJob(jobId);
+    enqueueJob(jobId, 'zip');
 
     res.json({
       jobId,
       statusUrl: `${BASE_URL}/api/status/${jobId}`,
-      queuePosition: queue.filter((id) => id !== jobId).length + 1,
+      queuePosition: queuePosition(jobId),
     });
   } catch (error) {
     console.error('Upload error:', error);
@@ -932,6 +1072,80 @@ app.post('/api/process', processLimiter, requireApiKey, upload.single('photoPack
     });
   }
 });
+
+/**
+ * POST /api/process-raw
+ * Upload individual photo files (multipart) and start reconstruction without a ZIP.
+ * Files are written directly to the job temp dir; no photo-pack archive is created.
+ */
+app.post(
+  '/api/process-raw',
+  processLimiter,
+  requireApiKey,
+  upload.array('photos', MAX_PHOTOS),
+  async (req, res) => {
+    try {
+      const rawFiles = (req.files ?? []) as Express.Multer.File[];
+      const files: Array<{ originalname: string; buffer: Buffer }> = rawFiles
+        .filter((f) => f.originalname && f.buffer)
+        .map((f) => ({ originalname: f.originalname, buffer: f.buffer as Buffer }));
+
+      if (files.length < MIN_PHOTOS) {
+        return res.status(400).json({
+          error: `Too few photos: at least ${MIN_PHOTOS} required (got ${files.length}).`,
+        });
+      }
+
+      if (files.length > MAX_PHOTOS) {
+        return res.status(400).json({
+          error: `Too many photos: maximum ${MAX_PHOTOS} allowed (got ${files.length}).`,
+        });
+      }
+
+      const jobId = uuidv4();
+      const { preset, mode, featureType, guidedMatching, texturing } = resolveOptions(
+        req.body.preset,
+        req.body.mode,
+        req.body.featureType,
+        req.body.guidedMatching,
+        req.body.texturing
+      );
+
+      // Move the multer temp files into the job dir (no zip), and build a manifest.
+      await storeRawFrames(files, jobId);
+
+      const job: Job = {
+        id: jobId,
+        status: 'queued',
+        progress: 0,
+        stage: 'queued',
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        photoCount: files.length,
+        preset,
+        mode,
+        featureType,
+        guidedMatching,
+        texturing,
+        source: 'raw',
+      };
+
+      await saveJob(job);
+      enqueueJob(jobId, 'raw');
+
+      res.json({
+        jobId,
+        statusUrl: `${BASE_URL}/api/status/${jobId}`,
+        queuePosition: queuePosition(jobId),
+      });
+    } catch (error) {
+      console.error('Raw upload error:', error);
+      res.status(500).json({
+        error: error instanceof Error ? error.message : 'Raw upload failed',
+      });
+    }
+  }
+);
 
 /**
  * GET /api/status/:jobId
@@ -1002,10 +1216,13 @@ app.get('/api/health', async (_req, res) => {
 // ---------------------------------------------------------------------------
 await loadJobs();
 
-// Re-queue jobs that were queued before restart (their ZIPs persist on disk)
+// Re-queue jobs that were queued before restart (their ZIPs persist on disk).
+// Raw jobs are not re-queued: their temp frames were removed on completion and the
+// source uploads are not persisted, so they cannot be resumed across restarts.
 for (const job of jobs.values()) {
   if (job.status === 'queued') {
-    enqueueJob(job.id);
+    if (job.source === 'raw') continue;
+    enqueueJob(job.id, 'zip');
   }
 }
 

@@ -37,7 +37,6 @@ export interface ControlPanelProps {
   onStartPhotoSession: () => void;
   onStopPhotoSession: () => void;
   onCapturePhotoFrame: () => void;
-  onExportPhotoPack: () => void;
   onResetPhotoSession: () => void;
   webhookUrl: string;
   defaultWebhookUrl: string;
@@ -83,7 +82,6 @@ export function ControlPanel({
   onStartPhotoSession,
   onStopPhotoSession,
   onCapturePhotoFrame,
-  onExportPhotoPack,
   onResetPhotoSession,
   webhookUrl,
   defaultWebhookUrl,
@@ -149,9 +147,9 @@ export function ControlPanel({
             <Heading level={3} weight="semibold">
               Multi-Angle Photo Scan
             </Heading>
-            <Text type="supporting" color="secondary" size="sm">
-              Capture overlapping photos or upload multiple images to build a 3D .glb model.
-            </Text>
+              <Text type="supporting" color="secondary" size="sm">
+                Capture overlapping photos or upload images, then build a 3D .glb model directly — no ZIP step.
+              </Text>
 
             <SegmentedControl
               label="Capture mode"
@@ -325,12 +323,6 @@ export function ControlPanel({
               <>
                 <HStack gap={2} wrap="wrap">
                   <Button
-                    label="Export .zip Photo Pack"
-                    variant="secondary"
-                    size="sm"
-                    onClick={onExportPhotoPack}
-                  />
-                  <Button
                     label="Reset Session"
                     variant="ghost"
                     size="sm"
@@ -369,7 +361,7 @@ export function ControlPanel({
 
                 {effectiveWebhookUrl && (
                   <Button
-                    label={isWebhookSubmitting ? 'Submitting...' : 'Submit to Webhook'}
+                    label={isWebhookSubmitting ? 'Building 3D…' : 'Build 3D (raw photos)'}
                     variant="primary"
                     size="sm"
                     onClick={onSubmitToWebhook}
