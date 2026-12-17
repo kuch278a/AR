@@ -22,6 +22,7 @@ export interface ReconstructionJob {
   featureType?: 'sift' | 'akaze' | 'both';
   guidedMatching?: boolean;
   texturing?: boolean;
+  engine?: 'colmap' | 'alicevision';
 }
 
 export interface ReconstructionStatusProps {
@@ -65,6 +66,18 @@ const STAGE_LABELS: Record<string, string> = {
   texture_reconstruction: 'Applying textures',
   texturing_done: 'Textures applied',
   complete: 'Complete',
+  // AliceVision stages
+  camera_init: 'Initializing cameras',
+  feature_extraction: 'Extracting features',
+  image_matching: 'Finding image pairs',
+  feature_matching: 'Matching features',
+  incremental_sfm: 'Building sparse model',
+  prepare_dense_scene: 'Undistorting images',
+  depth_map_estimation: 'Computing depth maps',
+  depth_map_filtering: 'Filtering depth maps',
+  meshing: 'Generating mesh',
+  mesh_filtering: 'Cleaning mesh',
+  texturing: 'Applying textures',
 };
 
 function getStageLabel(job: ReconstructionJob): string {
@@ -124,7 +137,7 @@ export function ReconstructionStatus({
               variant="accent"
             />
             <Text size="sm" color="secondary">
-              Processing {frameCount ?? '—'} frames with COLMAP photogrammetry
+              Processing {frameCount ?? '—'} frames with {job.engine ?? 'COLMAP'} photogrammetry
             </Text>
             <Banner
               status="info"

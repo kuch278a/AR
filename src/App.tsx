@@ -74,6 +74,7 @@ export default function App() {
   const [featureType, setFeatureType] = useState<'sift' | 'akaze' | 'both'>('sift');
   const [guidedMatching, setGuidedMatching] = useState(false);
   const [texturing, setTexturing] = useState(true);
+  const [engine, setEngine] = useState<'colmap' | 'alicevision'>('colmap');
   const abortControllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -413,6 +414,7 @@ export default function App() {
         featureType,
         guidedMatching,
         texturing,
+        engine,
       });
 
       setReconstructionJob({
@@ -425,6 +427,7 @@ export default function App() {
         featureType,
         guidedMatching,
         texturing,
+        engine,
       });
 
       void client
@@ -471,6 +474,7 @@ export default function App() {
     featureType,
     guidedMatching,
     texturing,
+    engine,
   ]);
 
   return (
@@ -574,6 +578,8 @@ export default function App() {
           onGuidedMatchingChange={setGuidedMatching}
           texturing={texturing}
           onTexturingChange={setTexturing}
+          engine={engine}
+          onEngineChange={setEngine}
         />
 
         {reconstructionJob && (

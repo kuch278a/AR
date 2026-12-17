@@ -328,6 +328,26 @@ COLMAP supports `fast`, `balanced` (default), and `high` presets, controllable v
 `GET /api/health` verifies COLMAP and Python/trimesh are available and reports queue depth. It returns `200` when healthy, `503` otherwise.
 
 
+## AliceVision backend (Windows-only)
+
+AliceVision is an alternative photogrammetry engine available on Windows. It is **not** built into the Docker image (Linux has no AliceVision package). To use it:
+
+1. Build AliceVision v3.4.0 from source per `Downloads\New folder\INSTRUCTIONS.md` (VS 2022 + CUDA 13.2 + CMake 4.4.4 + vcpkg dependencies).
+2. Add `AliceVision-install\bin` to your system `PATH` so `aliceVision_cameraInit`, `aliceVision_featureExtraction`, etc. are discoverable.
+3. Download the vocabulary tree and place it at a stable location:
+   ```
+   Invoke-WebRequest `
+       -Uri "https://gitlab.com/alicevision/trainedVocabularyTreeData/-/raw/master/vlfeat_K80L3.SIFT.tree" `
+       -OutFile "C:\Users\unipod\Documents\AliceVision-install\share\aliceVision\vlfeat_K80L3.SIFT.tree"
+   ```
+4. Set the `ALICEVISION_VOCTREE` environment variable to that path before starting the backend:
+   ```powershell
+   $env:ALICEVISION_VOCTREE = "C:\Users\unipod\Documents\AliceVision-install\share\aliceVision\vlfeat_K80L3.SIFT.tree"
+   ```
+5. In the frontend Control Panel, set "Photogrammetry engine" to **AliceVision**, then submit as usual. The server dispatches to the AliceVision CLI pipeline (CameraInit → FeatureExtraction → ImageMatching → FeatureMatching → IncrementalSfM → PrepareDenseScene → DepthMapEstimation → DepthMapFiltering → Meshing → MeshFiltering → optional Texturing → GLB conversion).
+
+If AliceVision executables are not found on PATH, selecting the AliceVision engine returns a clear error; COLMAP remains the default and works on all platforms.
+
 ## Next Steps
 
 Potential enhancements:

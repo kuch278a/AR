@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AliceVision Engine Integration — Preview</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --bg2: #161b22;
+    --bg3: #1f2937;
+    --border: #30363d;
+    --accent: #58a6ff;
+    --accent2: #3fb950;
+    --accent5: #ffa657;
+    --text: #e6edf3;
+    --text2: #8b949e;
+    --text3: #cdd9e5;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; font-size: 15px; line-height: 1.6; padding: 40px 24px; }
+  h1 { font-size: 32px; font-weight: 800; margin-bottom: 8px; letter-spacing: -0.5px; }
+  h2 { font-size: 22px; font-weight: 700; margin: 32px 0 12px; color: var(--text3); }
+  p { color: var(--text2); margin-bottom: 14px; }
+  .card { background: var(--bg2); border: 1px solid var(--border); border-radius: 12px; padding: 24px; margin-bottom: 24px; }
+  .badge { display: inline-block; background: rgba(88,166,255,0.12); color: var(--accent); border: 1px solid rgba(88,166,255,0.3); padding: 2px 10px; border-radius: 20px; font-size: 12px; font-weight: 600; margin-left: 8px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 20px; margin: 24px 0; }
+  .label { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.8px; color: var(--text2); margin-bottom: 6px; display: block; }
+  .toggle { display: flex; gap: 10px; align-items: center; margin-top: 8px; }
+  .segment { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .segment button { background: transparent; color: var(--text2); border: none; padding: 6px 14px; font-size: 13px; cursor: pointer; }
+  .segment button.active { background: var(--accent); color: #000; font-weight: 600; }
+  .segment button:first-child.active { border-right: 1px solid rgba(0,0,0,0.2); }
+  .segment button:not(:first-child) { border-left: 1px solid rgba(255,255,255,0.1); }
+  .status-dot { display: inline-flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; }
+  .dot.accent { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+  .dot.success { background: var(--accent2); }
+  .code { background: #010409; border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; font-family: 'Cascadia Code', 'Fira Code', monospace; font-size: 12px; overflow-x: auto; margin-top: 10px; color: var(--text3); }
+  .code .kw { color: #ff7b72; }
+  .code .fn { color: #d2a8ff; }
+  .code .str { color: #a5d6ff; }
+  .code .cm { color: #8b949e; font-style: italic; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+  th { text-align: left; color: var(--text2); font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  td { padding: 8px 12px; border-bottom: 1px solid var(--border); color: var(--text2); }
+  .note { background: rgba(255,166,87,0.06); border: 1px solid rgba(255,166,87,0.25); border-radius: 8px; padding: 14px 16px; margin-top: 16px; }
+  .note strong { color: var(--accent5); }
+  .pipeline { display: flex; gap: 8px; margin: 14px 0; flex-wrap: wrap; }
+  .pipe-step { font-size: 11px; padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg3); color: var(--text2); }
+  .pipe-step.active { border-color: var(--accent); color: var(--accent); background: rgba(88,166,255,0.1); }
+  .health { display: flex; gap: 16px; margin: 16px 0; }
+  .health-item { background: var(--bg2); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; flex: 1; }
+  .health-item h3 { font-size: 13px; margin-bottom: 6px; color: var(--text3); }
+  .health-ok { color: var(--accent2); font-weight: 600; }
+  .health-bad { color: #f78166; font-weight: 600; }
+</style>
+</head>
+<body>
+
+<h1>AliceVision Photogrammetry Engine <span class="badge">New Backend Option</span></h1>
+<p>A second photogrammetry engine (AliceVision) now runs alongside COLMAP. Select it per job from the front-end Control Panel.</p>
+
+<div class="card">
+  <h2>1. Engine Selection (Control Panel)</h2>
+  <p class="label">Photogrammetry engine</p>
+  <div class="toggle">
+    <div class="segment">
+      <button class="active">COLMAP</button>
+      <button>AliceVision</button>
+    </div>
+  </div>
+  <p style="color:var(--text2);font-size:12px;margin-top:6px;">COLMAP is the default on all platforms. AliceVision is Windows-only and requires its executables on PATH.</p>
+
+  <div class="code">
+<span class="kw">export</span> <span class="kw">type</span> PhotogrammetryEngine = <span class="str">'colmap'</span> | <span class="str">'alicevision'</span>;
+<span class="kw">const</span> DEFAULT_OPTIONS = { ..., <span class="kw">engine</span>: <span class="str">'colmap'</span> };
+<span class="kw">const</span> { preset, mode, featureType, guidedMatching, texturing, <span class="kw">engine</span> } = resolveOptions(..., req.body.<span class="kw">engine</span>);
+  </code>
+</div>
+</div>
+
+<div class="card">
+  <h2>2. Reconstruction Status (Engine Display)</h2>
+  <div class="card" style="padding:0">
+    <div style="display:flex;justify-content:space-between;align-items:center;padding:16px 24px;border-bottom:1px solid var(--border)">
+      <div style="display:flex;align-items:center;gap:10px">
+        <div class="status-dot"><div class="dot accent"></div><strong>3D Reconstruction</strong></div>
+        <span class="badge">alicevision</span>
+      </div>
+    </div>
+    <div style="padding:16px 24px">
+      <div style="height:6px;background:var(--bg3);border-radius:3px;overflow:hidden;margin-bottom:8px">
+        <div style="height:100%;width:62%;background:var(--accent)"></div>
+      </div>
+      <p style="color:var(--text2);font-size:13px;margin:0">Processing 18 frames with <strong>AliceVision</strong> photogrammetry</p>
+      <p style="color:var(--text2);font-size:12px;margin-top:4px">Stage: Building sparse model</p>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h2>3. Server Health — Engine Availability</h2>
+  <div class="health">
+    <div class="health-item">
+      <h3>COLMAP</h3>
+      <span class="health-ok">● available</span>
+      <p style="color:var(--text2);font-size:12px;margin-top:4px">Default engine — all platforms</p>
+    </div>
+    <div class="health-item">
+      <h3>AliceVision</h3>
+      <span class="health-ok">● available</span>
+      <p style="color:var(--text2);font-size:12px;margin-top:4px">Windows — executables on PATH</p>
+    </div>
+  </div>
+  <p style="color:var(--text2);font-size:12px">GET <span class="code" style="background:transparent;border:none;padding:0;color:var(--accent5)">/api/health</span> now reports <span class="code" style="background:transparent;border:none;padding:0">alicevision: { available: true }</span> when <span class="code" style="background:transparent;border:none;padding:0">aliceVision_cameraInit</span> is on PATH.</p>
+</div>
+
+<div class="card">
+  <h2>4. AliceVision Pipeline (12 Steps)</h2>
+  <div class="pipeline">
+    <div class="pipe-step active">CameraInit</div>
+    <div class="pipe-step active">FeatureExtraction</div>
+    <div class="pipe-step active">ImageMatching</div>
+    <div class="pipe-step active">FeatureMatching</div>
+    <div class="pipe-step active">IncrementalSfM</div>
+    <div class="pipe-step">PrepareDenseScene</div>
+    <div class="pipe-step">DepthMapEstimation</div>
+    <div class="pipe-step">DepthMapFiltering</div>
+    <div class="pipe-step">Meshing</div>
+    <div class="pipe-step">MeshFiltering</div>
+    <div class="pipe-step">Texturing (optional)</div>
+    <div class="pipe-step">PLY/OBJ → GLB</div>
+  </div>
+  <p style="color:var(--text2);font-size:12px">Reuses the existing <span class="code" style="background:transparent;border:none;padding:0">convert_mesh_to_glb.py</span> (trimesh) for final GLB export.</p>
+</div>
+
+<div class="card">
+  <h2>5. API Usage</h2>
+  <div class="code">
+<span class="cm">// Submit with AliceVision engine</span>
+<span class="kw">const</span> { jobId } = <span class="kw">await</span> client.submitPhotoPack(photoPack, {
+  preset: <span class="str">'balanced'</span>,
+  mode: <span class="str">'full'</span>,
+  featureType: <span class="str">'sift'</span>,
+  texturing: <span class="kw">true</span>,
+  <span class="kw">engine</span>: <span class="str">'alicevision'</span>
+});
+  </code>
+</div>
+</div>
+
+<div class="note">
+  <strong>Platform note:</strong> AliceVision has no Linux package. It must be built from source on Windows (VS 2022 + CUDA 13.2 + CMake, per <code>Downloads\New folder\INSTRUCTIONS.md</code>), then <code>AliceVision-install\bin</code> added to PATH with <code>ALICEVISION_VOCTREE</code> set. Without it, choosing the AliceVision engine returns a clear error and COLMAP continues to work.
+</div>
+
+</body>
+</html>

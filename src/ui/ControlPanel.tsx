@@ -54,6 +54,8 @@ export interface ControlPanelProps {
   onGuidedMatchingChange: (enabled: boolean) => void;
   texturing: boolean;
   onTexturingChange: (enabled: boolean) => void;
+  engine: 'colmap' | 'alicevision';
+  onEngineChange: (engine: 'colmap' | 'alicevision') => void;
 }
 
 function toSingleNumber(value: number | [number, number]): number {
@@ -99,6 +101,8 @@ export function ControlPanel({
   onGuidedMatchingChange,
   texturing,
   onTexturingChange,
+  engine,
+  onEngineChange,
 }: ControlPanelProps) {
   const panelRef = useRef<HTMLDivElement | null>(null);
   const [isAdvancedOverride, setIsAdvancedOverride] = useState(false);
@@ -318,6 +322,28 @@ export function ControlPanel({
               width="100%"
               isDisabled={isPhotoSessionActive || reconstructionMode === 'sparse'}
             />
+
+            <VStack gap={1}>
+              <Text type="label" size="sm">
+                Photogrammetry engine
+              </Text>
+              <SegmentedControl
+                label="Photogrammetry engine"
+                value={engine}
+                onChange={(val) => onEngineChange(val as 'colmap' | 'alicevision')}
+                size="sm"
+                layout="fill"
+                isDisabled={isPhotoSessionActive}
+              >
+                <SegmentedControlItem value="colmap" label="COLMAP" />
+                <SegmentedControlItem value="alicevision" label="AliceVision" />
+              </SegmentedControl>
+              <Text type="supporting" color="secondary" size="sm">
+                {engine === 'alicevision'
+                  ? 'Windows-only — requires AliceVision executables on PATH.'
+                  : 'COLMAP photogrammetry pipeline (default).'}
+              </Text>
+            </VStack>
 
             {photoFrameCount > 0 && (
               <>

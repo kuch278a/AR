@@ -28,6 +28,7 @@ export interface PhotogrammetrySubmitOptions {
   featureType?: 'sift' | 'akaze' | 'both';
   guidedMatching?: boolean;
   texturing?: boolean;
+  engine?: 'colmap' | 'alicevision';
 }
 
 export class PhotogrammetryClient {
@@ -63,6 +64,9 @@ export class PhotogrammetryClient {
     }
     if (options?.texturing !== undefined) {
       formData.append('texturing', String(options.texturing));
+    }
+    if (options?.engine) {
+      formData.append('engine', options.engine);
     }
 
     const response = await fetch(`${this.baseUrl}/api/process`, {
@@ -105,6 +109,9 @@ export class PhotogrammetryClient {
     }
     if (options?.texturing !== undefined) {
       formData.append('texturing', String(options.texturing));
+    }
+    if (options?.engine) {
+      formData.append('engine', options.engine);
     }
 
     const response = await fetch(`${this.baseUrl}/api/process-raw`, {

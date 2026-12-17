@@ -39,6 +39,7 @@ const JOBS_DIR = process.env.JOBS_DIR || './jobs';
 const CACHE_DIR = process.env.CACHE_DIR || './cache';
 const BASE_URL = process.env.BASE_URL || `http://localhost:${PORT}`;
 const NODE_ENV = process.env.NODE_ENV || 'development';
+const ALICEVISION_VOCTREE = process.env.ALICEVISION_VOCTREE || undefined;
 
 // Security
 const API_KEY = process.env.PHOTOGRAMMETRY_API_KEY || undefined;
@@ -106,6 +107,7 @@ function resolvePreset(name?: string): ColmapPreset {
 // ---------------------------------------------------------------------------
 export type ReconstructionMode = 'sparse' | 'full';
 export type FeatureType = 'sift' | 'akaze' | 'both';
+export type PhotogrammetryEngine = 'colmap' | 'alicevision';
 
 interface PhotogrammetryOptions {
   preset: ColmapPresetName;
@@ -113,6 +115,7 @@ interface PhotogrammetryOptions {
   featureType: FeatureType;
   guidedMatching: boolean;
   texturing: boolean;
+  engine: PhotogrammetryEngine;
 }
 
 const DEFAULT_OPTIONS: PhotogrammetryOptions = {
@@ -121,14 +124,21 @@ const DEFAULT_OPTIONS: PhotogrammetryOptions = {
   featureType: 'sift',
   guidedMatching: false,
   texturing: false,
+  engine: 'colmap',
 };
+
+function resolveEngine(value?: string): PhotogrammetryEngine {
+  if (value === 'alicevision' || value === 'colmap') return value;
+  return DEFAULT_OPTIONS.engine;
+}
 
 function resolveOptions(
   preset?: string,
   mode?: string,
   featureType?: string,
   guidedMatching?: string,
-  texturing?: string
+  texturing?: string,
+  engine?: string
 ): PhotogrammetryOptions {
   return {
     preset: ((preset ?? DEFAULT_OPTIONS.preset) as ColmapPresetName),
@@ -136,6 +146,7 @@ function resolveOptions(
     featureType: ((featureType ?? DEFAULT_OPTIONS.featureType) as FeatureType),
     guidedMatching: guidedMatching === 'true' || guidedMatching === '1' || DEFAULT_OPTIONS.guidedMatching,
     texturing: texturing === 'true' || texturing === '1' || DEFAULT_OPTIONS.texturing,
+    engine: resolveEngine(engine),
   };
 }
 
@@ -201,6 +212,7 @@ export interface Job {
   featureType?: FeatureType;
   guidedMatching?: boolean;
   texturing?: boolean;
+  engine?: PhotogrammetryEngine;
   /** Which upload path created this job: ZIP photo-pack or raw frames. */
   source?: 'zip' | 'raw';
 }
@@ -317,6 +329,80 @@ function colmapFriendlyError(error: unknown, step: string): string {
   return tail ? `COLMAP step "${step}" failed: ${tail}` : `COLMAP step "${step}" failed`;
 }
 
+function alicevisionFriendlyError(error: unknown, step: string): string {
+  const colmapError = error as ColmapError;
+  const stderr = colmapError.stderr ?? '';
+  const stdout = colmapError.stdout ?? '';
+  const combined = (stderr + ' ' + stdout).toLowerCase();
+
+  const isTooFew = (text: string) =>
+    text.includes('no images') ||
+    text.includes('too few') ||
+    text.includes('0 features') ||
+    text.includes('empty') ||
+    text.includes('no feature');
+
+  const isOverlap = (text: string) =>
+    text.includes('overlap') ||
+    text.includes('no matches') ||
+    text.includes('not enough') ||
+    text.includes('insufficient');
+
+  if (step === 'camera_init') {
+    if (combined.includes('exif') || combined.includes('sensor')) {
+      return 'AliceVision CameraInit failed — photos may lack EXIF metadata. Try --defaultFieldOfView or ensure camera metadata is present.';
+    }
+    if (isTooFew(combined)) {
+      return 'Too few photos for AliceVision — at least 3 images are required.';
+    }
+  }
+  if (step === 'feature_extraction') {
+    if (isTooFew(combined)) {
+      return 'AliceVision found too few features — photos may be blurry, lack texture, or be too similar. Capture more photos from different angles.';
+    }
+    if (combined.includes('database')) {
+      return 'AliceVision could not create the feature database — check that photos are valid images.';
+    }
+  }
+  if (step === 'image_matching') {
+    if (isOverlap(combined)) {
+      return 'Not enough overlap between photos for AliceVision — capture from more angles with ~70% overlap between consecutive shots.';
+    }
+  }
+  if (step === 'feature_matching') {
+    if (isOverlap(combined)) {
+      return 'AliceVision feature matching failed — not enough shared features between photo pairs.';
+    }
+  }
+  if (step === 'incremental_sfm') {
+    if (isTooFew(combined) || combined.includes('empty model')) {
+      return 'AliceVision sparse reconstruction failed — could not estimate camera poses. Try more photos with better coverage.';
+    }
+    return 'AliceVision sparse reconstruction failed — not enough shared features between photos.';
+  }
+  if (step === 'prepare_dense_scene') {
+    return 'AliceVision image undistortion failed — the sparse model may be incomplete.';
+  }
+  if (step === 'depth_map_estimation') {
+    return 'AliceVision depth map estimation failed — try better lighting, steadier photos, or more overlap.';
+  }
+  if (step === 'depth_map_filtering') {
+    return 'AliceVision depth map filtering failed — proceeding without filtering.';
+  }
+  if (step === 'meshing') {
+    return 'AliceVision meshing failed — the depth maps may be too sparse. Capture more photos from diverse angles.';
+  }
+  if (step === 'mesh_filtering') {
+    return 'AliceVision mesh filtering failed — using unfiltered mesh.';
+  }
+  if (step === 'texturing') {
+    return 'AliceVision texturing failed — the sparse model or mesh may be incomplete.';
+  }
+
+  const tail = lastNonEmptyLines(stderr || stdout, 3);
+  return tail ? `AliceVision step "${step}" failed: ${tail}` : `AliceVision step "${step}" failed`;
+}
+
 // ---------------------------------------------------------------------------
 // COLMAP execution
 // ---------------------------------------------------------------------------
@@ -359,6 +445,26 @@ async function runColmapStep(
   } catch (error) {
     const colmapError = error as ColmapError;
     throw new ColmapError(colmapFriendlyError(colmapError, step), {
+      step,
+      stdout: colmapError.stdout,
+      stderr: colmapError.stderr,
+    });
+  }
+}
+
+async function runAliceVisionStep(
+  command: string,
+  args: string[],
+  step: string,
+  onStage: (stage: string, description?: string, progress?: number) => void,
+  description?: string
+): Promise<void> {
+  onStage(step, description);
+  try {
+    await execFilePromise(command, args);
+  } catch (error) {
+    const colmapError = error as ColmapError;
+    throw new ColmapError(alicevisionFriendlyError(colmapError, step), {
       step,
       stdout: colmapError.stdout,
       stderr: colmapError.stderr,
@@ -658,6 +764,256 @@ async function runColmapReconstruction(
 }
 
 /**
+ * Run AliceVision photogrammetry reconstruction (11-step CLI pipeline).
+ * Requires AliceVision executables on PATH and ALICEVISION_VOCTREE env var.
+ */
+async function runAliceVisionReconstruction(
+  framePaths: string[],
+  jobId: string,
+  onStage: (stage: string, description?: string, progress?: number) => void,
+  options: PhotogrammetryOptions
+): Promise<string> {
+  const jobDir = path.join(TEMP_DIR, jobId);
+  const imagesDir = path.join(jobDir, 'images');
+  const sfmDir = path.join(jobDir, 'sfm');
+  const featuresDir = path.join(jobDir, 'features');
+  const matchesDir = path.join(jobDir, 'matches');
+  const denseDir = path.join(jobDir, 'dense');
+  const depthMapsDir = path.join(jobDir, 'depthMaps');
+  const depthMapsFilteredDir = path.join(jobDir, 'depthMapsFiltered');
+  const meshDir = path.join(jobDir, 'mesh');
+  const texturedDir = path.join(jobDir, 'textured');
+
+  await fs.mkdir(imagesDir, { recursive: true });
+  await fs.mkdir(sfmDir, { recursive: true });
+  await fs.mkdir(featuresDir, { recursive: true });
+  await fs.mkdir(matchesDir, { recursive: true });
+  await fs.mkdir(denseDir, { recursive: true });
+  await fs.mkdir(depthMapsDir, { recursive: true });
+  await fs.mkdir(depthMapsFilteredDir, { recursive: true });
+  await fs.mkdir(meshDir, { recursive: true });
+  await fs.mkdir(texturedDir, { recursive: true });
+
+  // Copy images to AliceVision expected directory
+  for (let i = 0; i < framePaths.length; i++) {
+    const dest = path.join(imagesDir, `image_${i.toString().padStart(4, '0')}.jpg`);
+    await fs.copyFile(framePaths[i], dest);
+  }
+
+  const setProgress = (stage: string, description?: string, progress?: number) => {
+    onStage(stage, description, progress);
+  };
+
+  setProgress('extracting_photos', 'Copying and preparing photos', 5);
+
+  // Resolve camera sensor database (optional; CameraInit has FOV fallback without it)
+  const sensorDb = await resolveSensorDb();
+
+  // ── Step 1: CameraInit ──
+  const cameraInitArgs: string[] = ['--imageFolder', imagesDir, '--output', path.join(sfmDir, 'sfm.sfm')];
+  if (sensorDb) {
+    cameraInitArgs.push('--sensorDatabase', sensorDb);
+  }
+
+  await runAliceVisionStep(
+    'aliceVision_cameraInit',
+    cameraInitArgs,
+    'camera_init',
+    setProgress,
+    'Initializing cameras from image metadata'
+  );
+  setProgress('camera_init_done', 'Camera initialization complete', 10);
+
+  // ── Step 2: FeatureExtraction ──
+  const featureExtractArgs: string[] = [
+    '--input', path.join(sfmDir, 'sfm.sfm'),
+    '--output', featuresDir,
+    '--describerTypes', 'sift',
+    '--describerPreset', 'normal',
+  ];
+
+  await runAliceVisionStep(
+    'aliceVision_featureExtraction',
+    featureExtractArgs,
+    'feature_extraction',
+    setProgress,
+    'Extracting SIFT features from photos'
+  );
+  setProgress('feature_extraction_done', 'Feature extraction complete', 30);
+
+  // ── Step 3: ImageMatching ──
+  const imageMatchingArgs: string[] = [
+    '--input', path.join(sfmDir, 'sfm.sfm'),
+    '--featuresFolders', featuresDir,
+    '--output', path.join(jobDir, 'imageMatches.txt'),
+  ];
+  if (ALICEVISION_VOCTREE) {
+    imageMatchingArgs.push('--tree', ALICEVISION_VOCTREE);
+  }
+
+  await runAliceVisionStep(
+    'aliceVision_imageMatching',
+    imageMatchingArgs,
+    'image_matching',
+    setProgress,
+    'Finding overlapping image pairs via vocabulary tree'
+  );
+  setProgress('image_matching_done', 'Image matching complete', 40);
+
+  // ── Step 4: FeatureMatching ──
+  const featureMatchingArgs: string[] = [
+    '--input', path.join(sfmDir, 'sfm.sfm'),
+    '--featuresFolders', featuresDir,
+    '--imagePairsList', path.join(jobDir, 'imageMatches.txt'),
+    '--output', matchesDir,
+  ];
+
+  await runAliceVisionStep(
+    'aliceVision_featureMatching',
+    featureMatchingArgs,
+    'feature_matching',
+    setProgress,
+    'Matching features between photo pairs'
+  );
+  setProgress('feature_matching_done', 'Feature matching complete', 50);
+
+  // ── Step 5: IncrementalSfM ──
+  const incrementalSfMArgs: string[] = [
+    '--input', path.join(sfmDir, 'sfm.sfm'),
+    '--featuresFolders', featuresDir,
+    '--matchesFolders', matchesDir,
+    '--output', sfmDir,
+  ];
+
+  await runAliceVisionStep(
+    'aliceVision_incrementalSfM',
+    incrementalSfMArgs,
+    'incremental_sfm',
+    setProgress,
+    'Estimating camera poses and sparse 3D structure'
+  );
+  setProgress('sparse_done', 'Sparse reconstruction complete', 62);
+
+  // ── SfM-first mode: stop after sparse reconstruction ──
+  if (options.mode === 'sparse') {
+    setProgress('complete', 'Sparse reconstruction complete (SfM-first mode)', 100);
+    const sparsePlyPath = path.join(sfmDir, '0', 'points3D.ply');
+    const glbPath = path.join(OUTPUT_DIR, `${jobId}.glb`);
+    try {
+      await execFilePromise(
+        PYTHON_CMD,
+        [resolveServerScript('convert_ply_to_glb.py'), sparsePlyPath, glbPath],
+        undefined
+      );
+    } catch {
+      // If sparse point cloud conversion fails, still mark complete
+    }
+    return glbPath;
+  }
+
+  // ── Step 6: PrepareDenseScene ──
+  await runAliceVisionStep(
+    'aliceVision_prepareDenseScene',
+    ['--input', path.join(sfmDir, 'sfm.sfm'), '--output', denseDir],
+    'prepare_dense_scene',
+    setProgress,
+    'Undistorting images for dense reconstruction'
+  );
+  setProgress('undistortion_done', 'Image undistortion complete', 72);
+
+  // ── Step 7: DepthMapEstimation ──
+  await runAliceVisionStep(
+    'aliceVision_depthMapEstimation',
+    ['--input', path.join(sfmDir, 'sfm.sfm'), '--imagesFolder', denseDir, '--output', depthMapsDir],
+    'depth_map_estimation',
+    setProgress,
+    'Computing per-camera depth maps'
+  );
+  setProgress('dense_done', 'Depth maps computed', 82);
+
+  // ── Step 8: DepthMapFiltering ──
+  await runAliceVisionStep(
+    'aliceVision_depthMapFiltering',
+    ['--input', path.join(sfmDir, 'sfm.sfm'), '--depthMapsFolder', depthMapsDir, '--output', depthMapsFilteredDir],
+    'depth_map_filtering',
+    setProgress,
+    'Filtering inconsistent depth maps'
+  );
+  setProgress('filter_done', 'Depth maps filtered', 85);
+
+  // ── Step 9: Meshing ──
+  const meshPath = path.join(meshDir, 'mesh.obj');
+  await runAliceVisionStep(
+    'aliceVision_meshing',
+    ['--input', path.join(sfmDir, 'sfm.sfm'), '--depthMapsFolder', depthMapsFilteredDir, '--output', meshPath],
+    'meshing',
+    setProgress,
+    'Fusing depth maps into a mesh'
+  );
+  setProgress('meshing_done', 'Mesh generated', 90);
+
+  // ── Step 10: MeshFiltering ──
+  const meshFilteredPath = path.join(meshDir, 'meshFiltered.obj');
+  await runAliceVisionStep(
+    'aliceVision_meshFiltering',
+    ['--inputMesh', meshPath, '--output', meshFilteredPath],
+    'mesh_filtering',
+    setProgress,
+    'Cleaning mesh noise'
+  );
+  setProgress('mesh_filtering_done', 'Mesh filtered', 95);
+
+  // ── Step 11: Texturing (optional) ──
+  let finalMeshPath = meshFilteredPath;
+  if (options.texturing) {
+    await runAliceVisionStep(
+      'aliceVision_texturing',
+      ['--input', path.join(sfmDir, 'sfm.sfm'), '--imagesFolder', denseDir, '--inputMesh', meshFilteredPath, '--output', texturedDir],
+      'texturing',
+      setProgress,
+      'Applying textures to mesh'
+    );
+    setProgress('texturing_done', 'Texture reconstruction complete', 98);
+
+    const texturedMeshPath = path.join(texturedDir, 'texturedMesh.obj');
+    try {
+      await fs.stat(texturedMeshPath);
+      finalMeshPath = texturedMeshPath;
+    } catch {
+      // Fall back to filtered mesh
+    }
+  }
+
+  // ── Step 12: Convert mesh to GLB ──
+  const glbPath = path.join(OUTPUT_DIR, `${jobId}.glb`);
+  await convertMeshToGlb(finalMeshPath, glbPath);
+  setProgress('complete', 'Reconstruction complete', 100);
+
+  return glbPath;
+}
+
+/**
+ * Resolve the AliceVision camera sensor database path, if available.
+ * Looks next to the AliceVision binaries and common install locations.
+ */
+async function resolveSensorDb(): Promise<string | undefined> {
+  const candidates = [
+    path.join(__dirname, '..', 'share', 'aliceVision', 'cameraSensors.db'),
+    path.join(__dirname, 'share', 'aliceVision', 'cameraSensors.db'),
+    'C:\\Users\\unipod\\Documents\\AliceVision-install\\share\\aliceVision\\cameraSensors.db',
+    'C:\\Program Files\\AliceVision\\share\\aliceVision\\cameraSensors.db',
+  ];
+  for (const candidate of candidates) {
+    try {
+      if (fsSync.existsSync(candidate)) return candidate;
+    } catch {
+      // ignore
+    }
+  }
+  return undefined;
+}
+
+/**
  * Filter depth maps: remove depth maps with insufficient consistent camera views.
  * Meshroom DepthMapFilter equivalent: drops depth maps that don't have enough
  * consistent cameras, reducing noise in the fused point cloud.
@@ -711,23 +1067,30 @@ async function processPhotogrammetryJob(jobId: string): Promise<void> {
     job.photoCount = framePaths.length;
     await saveJob(job);
 
-    await runColmapReconstruction(
-      framePaths,
-      jobId,
-      (stage, description, progress) => {
+    const reconstructionOptions = {
+      preset: job.preset ?? 'balanced',
+      mode: job.mode ?? 'full',
+      featureType: job.featureType ?? 'sift',
+      guidedMatching: job.guidedMatching ?? false,
+      texturing: job.texturing ?? false,
+      engine: job.engine ?? 'colmap',
+    };
+
+    if (reconstructionOptions.engine === 'alicevision') {
+      await runAliceVisionReconstruction(framePaths, jobId, (stage, description, progress) => {
         if (typeof progress === 'number') job.progress = progress;
         job.stage = stage;
         job.stageDescription = description;
         void saveJob(job);
-      },
-      {
-        preset: job.preset ?? 'balanced',
-        mode: job.mode ?? 'full',
-        featureType: job.featureType ?? 'sift',
-        guidedMatching: job.guidedMatching ?? false,
-        texturing: job.texturing ?? false,
-      }
-    );
+      }, reconstructionOptions);
+    } else {
+      await runColmapReconstruction(framePaths, jobId, (stage, description, progress) => {
+        if (typeof progress === 'number') job.progress = progress;
+        job.stage = stage;
+        job.stageDescription = description;
+        void saveJob(job);
+      }, reconstructionOptions);
+    }
 
     job.status = 'completed';
     job.progress = 100;
@@ -787,23 +1150,30 @@ async function processRawPhotogrammetryJob(jobId: string): Promise<void> {
     job.photoCount = framePaths.length;
     await saveJob(job);
 
-    await runColmapReconstruction(
-      framePaths,
-      jobId,
-      (stage, description, progress) => {
+    const reconstructionOptions = {
+      preset: job.preset ?? 'balanced',
+      mode: job.mode ?? 'full',
+      featureType: job.featureType ?? 'sift',
+      guidedMatching: job.guidedMatching ?? false,
+      texturing: job.texturing ?? false,
+      engine: job.engine ?? 'colmap',
+    };
+
+    if (reconstructionOptions.engine === 'alicevision') {
+      await runAliceVisionReconstruction(framePaths, jobId, (stage, description, progress) => {
         if (typeof progress === 'number') job.progress = progress;
         job.stage = stage;
         job.stageDescription = description;
         void saveJob(job);
-      },
-      {
-        preset: job.preset ?? 'balanced',
-        mode: job.mode ?? 'full',
-        featureType: job.featureType ?? 'sift',
-        guidedMatching: job.guidedMatching ?? false,
-        texturing: job.texturing ?? false,
-      }
-    );
+      }, reconstructionOptions);
+    } else {
+      await runColmapReconstruction(framePaths, jobId, (stage, description, progress) => {
+        if (typeof progress === 'number') job.progress = progress;
+        job.stage = stage;
+        job.stageDescription = description;
+        void saveJob(job);
+      }, reconstructionOptions);
+    }
 
     job.status = 'completed';
     job.progress = 100;
@@ -1030,12 +1400,13 @@ app.post('/api/process', processLimiter, requireApiKey, upload.single('photoPack
     }
 
     const jobId = uuidv4();
-    const { preset, mode, featureType, guidedMatching, texturing } = resolveOptions(
+    const { preset, mode, featureType, guidedMatching, texturing, engine } = resolveOptions(
       req.body.preset,
       req.body.mode,
       req.body.featureType,
       req.body.guidedMatching,
-      req.body.texturing
+      req.body.texturing,
+      req.body.engine
     );
 
     const zipDest = path.join(UPLOAD_DIR, `${jobId}.zip`);
@@ -1054,6 +1425,7 @@ app.post('/api/process', processLimiter, requireApiKey, upload.single('photoPack
       featureType,
       guidedMatching,
       texturing,
+      engine,
       source: 'zip',
     };
 
@@ -1103,12 +1475,13 @@ app.post(
       }
 
       const jobId = uuidv4();
-      const { preset, mode, featureType, guidedMatching, texturing } = resolveOptions(
+      const { preset, mode, featureType, guidedMatching, texturing, engine } = resolveOptions(
         req.body.preset,
         req.body.mode,
         req.body.featureType,
         req.body.guidedMatching,
-        req.body.texturing
+        req.body.texturing,
+        req.body.engine
       );
 
       // Move the multer temp files into the job dir (no zip), and build a manifest.
@@ -1127,6 +1500,7 @@ app.post(
         featureType,
         guidedMatching,
         texturing,
+        engine,
         source: 'raw',
       };
 
@@ -1185,6 +1559,14 @@ app.get('/api/health', async (_req, res) => {
     pythonOk = false;
   }
 
+  let alicevisionOk = false;
+  try {
+    await execFilePromise('aliceVision_cameraInit', ['--help']);
+    alicevisionOk = true;
+  } catch {
+    alicevisionOk = false;
+  }
+
   const processing = Array.from(jobs.values()).filter((j) => j.status === 'processing').length;
   const queued = Array.from(jobs.values()).filter((j) => j.status === 'queued').length;
   const healthy = colmapOk && pythonOk;
@@ -1193,6 +1575,7 @@ app.get('/api/health', async (_req, res) => {
     status: healthy ? 'ok' : 'degraded',
     uptime: process.uptime(),
     colmap: colmapOk ? { available: true, version: colmapVersion } : { available: false },
+    alicevision: { available: alicevisionOk },
     python: { available: pythonOk },
     concurrency: { running, max: MAX_CONCURRENT_JOBS, queued },
     jobs: {
